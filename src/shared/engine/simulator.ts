@@ -292,6 +292,7 @@ export function advanceTransit(state: RunState): {
     const ev = state.route.midEvent;
     const hasArmed = state.passengers.some((p) => p.traits.includes('ARMED'));
     const hasEngineer = state.passengers.some((p) => p.traits.includes('ENGINEER'));
+    const hasFuelCarrier = state.passengers.some((p) => p.traits.includes('FUEL_CARRIER'));
     const hasThief = state.passengers.some((p) => p.traits.includes('THIEF'));
 
     if (ev.kind === 'HORDE_AMBUSH') {
@@ -330,6 +331,22 @@ export function advanceTransit(state: RunState): {
         midEventBanner = {
           title: ev.title,
           description: 'Valves rattled loose in the freeze (Fuel -5%).',
+          tone: 'warn',
+        };
+      }
+    } else if (ev.kind === 'COLD_FRONT') {
+      if (hasEngineer || hasFuelCarrier) {
+        nextFuel = Math.min(100, nextFuel + 5);
+        midEventBanner = {
+          title: `${ev.title} — CLEARED`,
+          description: 'Diesel pressure held steady over the frozen grade (+5% Fuel).',
+          tone: 'good',
+        };
+      } else {
+        nextFuel = Math.max(0, nextFuel - 6);
+        midEventBanner = {
+          title: `${ev.title} — GRADE DRAG`,
+          description: 'Switchgear froze solid! Engine strained up the ridge (Fuel -6%).',
           tone: 'warn',
         };
       }

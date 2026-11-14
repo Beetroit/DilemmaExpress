@@ -1,4 +1,10 @@
 import { serve } from '@hono/node-server';
+import { telemetry } from '@devvit/analytics/server/reddit';
+import type {
+  TelemetryJourneyEndRequest,
+  TelemetryJourneyInteractionRequest,
+  TelemetryJourneyProgressRequest,
+} from '@devvit/analytics/shared/reddit';
 import { context, createServer, getServerPort, reddit, redis } from '@devvit/web/server';
 import { Hono } from 'hono';
 import {
@@ -269,6 +275,128 @@ app.post('/api/run/comment', async (c) => {
     const message = err instanceof Error ? err.message : 'Unable to post comment';
     const res: PostCommentResponse = { ok: false, reason: message };
     return c.json(res, 500);
+  }
+});
+
+app.post('/api/telemetry/journey/app-ready', async (c) => {
+  try {
+    const res = await telemetry.appReady();
+    return c.json(res);
+  } catch {
+    return c.json({ receipt: { status: 'JOURNEY_RECEIPT_UNSPECIFIED', message: 'Telemetry unavailable' } });
+  }
+});
+
+app.post('/api/telemetry/journey/start', async (c) => {
+  try {
+    const res = await telemetry.startJourney();
+    return c.json(res);
+  } catch {
+    return c.json({
+      journeyId: '',
+      receipt: { status: 'JOURNEY_RECEIPT_UNSPECIFIED', message: 'Telemetry unavailable' },
+    });
+  }
+});
+
+app.post('/api/telemetry/journey/progress', async (c) => {
+  try {
+    const body = (await c.req.json()) as TelemetryJourneyProgressRequest;
+    const res = await telemetry.journeyProgress(body);
+    return c.json(res);
+  } catch {
+    return c.json({ receipt: { status: 'JOURNEY_RECEIPT_UNSPECIFIED', message: 'Telemetry unavailable' } });
+  }
+});
+
+app.post('/api/telemetry/journey/interaction', async (c) => {
+  try {
+    const body = (await c.req.json()) as TelemetryJourneyInteractionRequest;
+    const res = await telemetry.journeyInteraction({
+      journeyId: body.journeyId ?? '',
+      action: body.action,
+      actionDetails: body.actionDetails ?? '',
+    });
+    return c.json(res);
+  } catch {
+    return c.json({ receipt: { status: 'JOURNEY_RECEIPT_UNSPECIFIED', message: 'Telemetry unavailable' } });
+  }
+});
+
+app.post('/api/telemetry/journey/end', async (c) => {
+  try {
+    const body = (await c.req.json()) as TelemetryJourneyEndRequest;
+    const res = await telemetry.endJourney({
+      journeyId: body.journeyId,
+      complete: body.complete ?? false,
+      game: body.game,
+    });
+    return c.json(res);
+  } catch {
+    return c.json({ receipt: { status: 'JOURNEY_RECEIPT_UNSPECIFIED', message: 'Telemetry unavailable' } });
+  }
+});
+
+async function createInteractivePost(subredditName: string) {
+  const routeId = getTodayUtcRouteId();
+  const route = generateDailyRoute(routeId);
+  return await reddit.submitCustomPost({
+    subredditName,
+    title: `Dilemma Express — Daily Route #${route.routeNumber} (${route.modifier.name})`,
+  });
+}
+
+app.post('/internal/on-app-install', async (c) => {
+  try {
+    const subredditName = context.subredditName;
+    if (!subredditName) {
+      return c.json({ status: 'error', message: 'Missing subredditName in context' }, 400);
+    }
+    const post = await createInteractivePost(subredditName);
+    return c.json({
+      status: 'success',
+      message: `Created Dilemma Express post ${post.id} in r/${subredditName}`,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to create post on install';
+    return c.json({ status: 'error', message }, 400);
+  }
+});
+
+app.post('/internal/menu/post-create', async (c) => {
+  try {
+    const subredditName = context.subredditName;
+    if (!subredditName) {
+      return c.json({ showToast: 'Missing subredditName in context' }, 400);
+    }
+    const post = await createInteractivePost(subredditName);
+    return c.json({
+      navigateTo: `https://reddit.com/r/${subredditName}/comments/${post.id}`,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to create post';
+    return c.json({ showToast: message }, 400);
+  }
+});
+
+app.post('/internal/scheduler/daily-post', async (c) => {
+  try {
+    const subredditName = context.subredditName;
+    if (!subredditName) {
+      return c.json({ status: 'skipped', reason: 'Missing subredditName' });
+    }
+    const todayId = getTodayUtcRouteId();
+    const lockKey = `daily_post_created:${todayId}:${subredditName}`;
+    const alreadyPosted = await redis.get(lockKey);
+    if (alreadyPosted) {
+      return c.json({ status: 'skipped', reason: 'Already posted today' });
+    }
+    const post = await createInteractivePost(subredditName);
+    await redis.set(lockKey, post.id);
+    return c.json({ status: 'ok', postId: post.id });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Scheduled daily post failed';
+    return c.json({ status: 'error', message }, 500);
   }
 });
 

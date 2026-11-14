@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { telemetry } from '@devvit/analytics/client/reddit';
 import { requestExpandedMode } from '@devvit/web/client';
 import { generateDailyRoute, type DailySummaryResponse } from '../../shared/engine/index.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
@@ -15,6 +16,9 @@ export function InlineSplashCard() {
   const route = generateDailyRoute(getTodayUtcId());
 
   useEffect(() => {
+    void telemetry.appReady().catch(() => {
+      // Standalone Vite preview has no Devvit backend
+    });
     let active = true;
     fetch(`/api/daily/summary?routeId=${encodeURIComponent(route.routeId)}`)
       .then((res) => (res.ok ? res.json() : null))
@@ -38,6 +42,12 @@ export function InlineSplashCard() {
   const handleLaunch = (event: React.MouseEvent<HTMLButtonElement>) => {
     soundEngine.init();
     soundEngine.horn();
+    void telemetry
+      .interaction({
+        action: 'launch_cab',
+        actionDetails: summary?.alreadyPlayedOfficial ? 'practice_or_review' : 'daily',
+      })
+      .catch(() => {});
     try {
       requestExpandedMode(event.nativeEvent, 'game');
     } catch {

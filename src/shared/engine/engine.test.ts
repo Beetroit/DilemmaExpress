@@ -4,12 +4,15 @@ import {
   advanceTransit,
   applyScan,
   canBoardStop,
+  CHARACTER_ARCHETYPES,
   computeFinalSummary,
   createRunState,
   createTourRoute,
   generateDailyRoute,
   isRouteBalanced,
+  MID_ROUTE_EVENTS,
   resolveStationChoice,
+  ROUTE_MODIFIERS,
 } from './index.ts';
 
 test('generateDailyRoute is deterministic for the same routeId', () => {
@@ -121,4 +124,16 @@ test('createTourRoute builds 2-stop training route with infected stop 1 and clea
   state = advanceTransit(step2.nextState).nextState;
   assert.equal(state.status, 'VICTORY');
   assert.equal(state.seatsUsed, 2);
+});
+
+test('expanded archetype pool, modifiers, and mid-route events meet Phase 4 depth targets', () => {
+  assert.equal(CHARACTER_ARCHETYPES.length >= 30, true);
+  assert.equal(ROUTE_MODIFIERS.length >= 6, true);
+  assert.equal(MID_ROUTE_EVENTS.length >= 5, true);
+
+  const tiers = ['setup', 'deception', 'resource', 'family', 'moral', 'climax'] as const;
+  for (const tier of tiers) {
+    const count = CHARACTER_ARCHETYPES.filter((a) => a.pacingTier === tier).length;
+    assert.equal(count >= 3, true, `Expected >= 3 archetypes in tier ${tier}, got ${count}`);
+  }
 });

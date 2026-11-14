@@ -20,6 +20,38 @@
   },
   "permissions": {
     "redis": true,
-    "redditAPI": true
+    "journeys": true,
+    "reddit": {
+      "enable": true,
+      "asUser": [
+        "SUBMIT_COMMENT"
+      ]
+    }
+  },
+  "triggers": {
+    "onAppInstall": "/internal/on-app-install"
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-post": {
+        "endpoint": "/internal/scheduler/daily-post",
+        "cron": "5 0 * * *"
+      }
+    }
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create Dilemma Express Post",
+        "description": "Post today's interactive Dilemma Express run",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "postFilter": "none",
+        "endpoint": "/internal/menu/post-create"
+      }
+    ]
+  },
+  "dev": {
+    "subreddit": "dilemma_express_dev"
   }
 }

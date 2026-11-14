@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { telemetry } from '@devvit/analytics/client/reddit';
 import { showToast } from '@devvit/web/client';
 import {
   advanceTransit,
@@ -101,6 +102,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const [commentStatus, setCommentStatus] = useState<'idle' | 'posting' | 'posted' | 'error'>('idle');
 
   const lastWholeSecRef = useRef<number>(5);
+  const lastTickAtRef = useRef<number>(0);
   const runStateRef = useRef<RunState>(runState);
   const scannedModeRef = useRef<ScanMode | null>(scannedMode);
   const decisionsRef = useRef<StopChoiceRecord[]>([]);
@@ -121,6 +123,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     } catch {
       // Ignore storage failures in sandboxed frames
     }
+  }, []);
+
+  useEffect(() => {
+    void telemetry.appReady().catch(() => {});
   }, []);
 
   // Try fetching canonical server route + daily summary when running inside Devvit Web; fall back silently to local deterministic generator
@@ -194,6 +200,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     setCommentStatus('idle');
     setCopiedShare(false);
     setTourStep(route.routeId === TOUR_ROUTE_ID ? 1 : null);
+    if (route.routeId !== TOUR_ROUTE_ID) {
+      void telemetry.startJourney().catch(() => {});
+    }
     startStationApproach(fresh);
   };
 
@@ -257,6 +266,26 @@ export function GameCab({ initialRouteId }: GameCabProps) {
             scannedMode: scannedModeRef.current,
           },
         ];
+        if (runStateRef.current.route.routeId !== TOUR_ROUTE_ID) {
+          const activeJourneyId = telemetry.getActiveJourneyId();
+          void telemetry
+            .interaction({
+              action: 'decision',
+              actionDetails: choice.toLowerCase(),
+            })
+            .catch(() => {});
+          if (activeJourneyId) {
+            void telemetry
+              .progress({
+                progress: Number(
+                  (activeStop.stopNumber / runStateRef.current.route.stops.length).toFixed(2),
+                ),
+                action: 'stop_resolved',
+                actionDetails: choice.toLowerCase(),
+              })
+              .catch(() => {});
+          }
+        }
       }
 
       const resolved = resolveStationChoice(
@@ -329,13 +358,18 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     [beat, markTourSeen, startStationApproach],
   );
 
-  // 2-Beat Clock Loop (paused while Guided Tour is active)
+  // 2-Beat Clock Loop (elapsed-time accurate to prevent background-tab timer throttling; paused during Tour)
   useEffect(() => {
     if ((beat !== 'APPROACH' && beat !== 'LOCK') || tourStep !== null) return;
 
+    lastTickAtRef.current = performance.now();
     const interval = window.setInterval(() => {
+      const now = performance.now();
+      const elapsedSec = Math.max(0.01, (now - lastTickAtRef.current) / 1000);
+      lastTickAtRef.current = now;
+
       setTimeLeft((prev) => {
-        const next = prev - 0.05;
+        const next = prev - elapsedSec;
         if (beat === 'APPROACH' && next <= 0) {
           const lockDuration = runStateRef.current.route.modifier.lockSeconds;
           soundEngine.phaseAlert();
@@ -383,6 +417,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     } else if (tourStep === 3 && mode === 'CARGO') {
       setTourStep(4);
     } else {
+      void telemetry
+        .interaction({ action: 'scan', actionDetails: mode.toLowerCase() })
+        .catch(() => {});
       setTimeLeft((t) => Math.max(0.8, t - 1.0));
     }
   };
@@ -434,6 +471,15 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   useEffect(() => {
     if (!isGameOver || beat !== 'IDLE' || isTourRoute || submittedRunRef.current) return;
     submittedRunRef.current = true;
+
+    if (telemetry.getActiveJourneyId()) {
+      void telemetry
+        .endJourney({
+          complete: runState.status === 'VICTORY',
+          game: { win: runState.status === 'VICTORY', score: summary.finalScore },
+        })
+        .catch(() => {});
+    }
 
     const cured = runState.passengers.some((p) => p.traits.includes('VACCINE'));
     const isOfficialDaily = routeId === getTodayUtcId();
@@ -506,6 +552,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       const data = (await res.json()) as PostCommentResponse;
       if (res.ok && data.ok) {
         setCommentStatus('posted');
+        void telemetry
+          .interaction({ action: 'share_comment', actionDetails: summary.tier })
+          .catch(() => {});
         try {
           showToast({ text: 'Recap posted to thread!', appearance: 'success' });
         } catch {
