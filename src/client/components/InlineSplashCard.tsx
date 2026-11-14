@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { requestExpandedMode } from '@devvit/web/client';
-import { generateDailyRoute } from '../../shared/engine/index.ts';
+import { generateDailyRoute, type DailySummaryResponse } from '../../shared/engine/index.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { ExteriorViewport } from './ExteriorViewport.tsx';
 import { GameCab } from './GameCab.tsx';
@@ -11,7 +11,25 @@ function getTodayUtcId(): string {
 
 export function InlineSplashCard() {
   const [standaloneExpanded, setStandaloneExpanded] = useState(false);
+  const [summary, setSummary] = useState<DailySummaryResponse | null>(null);
   const route = generateDailyRoute(getTodayUtcId());
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/daily/summary?routeId=${encodeURIComponent(route.routeId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: DailySummaryResponse | null) => {
+        if (active && data) {
+          setSummary(data);
+        }
+      })
+      .catch(() => {
+        // Standalone Vite preview has no Devvit backend
+      });
+    return () => {
+      active = false;
+    };
+  }, [route.routeId]);
 
   if (standaloneExpanded) {
     return <GameCab initialRouteId={route.routeId} />;
@@ -35,9 +53,14 @@ export function InlineSplashCard() {
           <span className="-skew-x-6 bg-amber-400 px-2 py-0.5 text-[10px] font-black tracking-wider text-[#0b0b10]">
             DAILY ROUTE #{route.routeNumber}
           </span>
-          <span className="text-[10px] font-extrabold tracking-widest text-slate-300">
-            6 STOPS • 5 SEATS
-          </span>
+          <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-widest text-slate-300">
+            {summary && summary.streak > 0 && (
+              <span className="bg-rose-600 px-1.5 py-0.5 text-[9.5px] font-black text-white">
+                {summary.streak}D STREAK
+              </span>
+            )}
+            <span>6 STOPS • 5 SEATS</span>
+          </div>
         </div>
 
         <div className="relative h-[184px] shrink-0 border-b-4 border-[#0b0b10] bg-[#190910]">
@@ -67,11 +90,13 @@ export function InlineSplashCard() {
             onClick={handleLaunch}
             className="comic-shadow-md font-comic-display mx-auto w-full max-w-[300px] border-[3px] border-[#0b0b10] bg-rose-600 py-3 text-xl tracking-wider text-white uppercase transition-transform hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
           >
-            TAKE THE THROTTLE
+            {summary?.alreadyPlayedOfficial ? 'PLAY PRACTICE / REVIEW' : 'TAKE THE THROTTLE'}
           </button>
 
           <div className="text-[10px] font-extrabold tracking-wider text-slate-500 uppercase">
-            REDDIT DAILY CHALLENGE • ~60s RUN
+            {summary && summary.totalRuns > 0
+              ? `${summary.survivalRate}% SUBREDDIT SURVIVAL • ${summary.totalRuns} RUNS TODAY`
+              : 'REDDIT DAILY CHALLENGE • ~60s RUN'}
           </div>
         </div>
       </div>

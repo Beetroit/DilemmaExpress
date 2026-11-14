@@ -43,7 +43,7 @@ export function createTourRoute(): DailyRoute {
     },
     stops: [
       pickVariantStop('chidi_student', 'chidi_infected', 1),
-      pickVariantStop('amina_kofi', 'amina_kofi_clean', 2),
+      pickVariantStop('darya_pavel_belarus', 'darya_pavel_clean', 2),
     ],
     midEventAfterStop: 99,
     midEvent: {

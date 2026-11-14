@@ -96,13 +96,14 @@ test('leaving everyone behind triggers fuel failure before Citadel', () => {
   assert.equal(summary.tier, 'F');
 });
 
-test('createTourRoute builds 2-stop training route with infected stop 1 and clean 2-seat family stop 2', () => {
+test('createTourRoute builds 2-stop training route with infected stop 1 and clean Belarusian 2-seat family stop 2', () => {
   const tour = createTourRoute();
   assert.equal(tour.routeId, 'TRAINING-001');
   assert.equal(tour.stops.length, 2);
   assert.equal(tour.stops[0]?.truth.isInfected, true);
   assert.equal(tour.stops[1]?.truth.isInfected, false);
   assert.equal(tour.stops[1]?.seatsRequired, 2);
+  assert.equal(tour.stops[1]?.nationalityLabel, 'Belarusian');
 
   let state = createRunState(tour);
   const bio = applyScan(state, 'BIO');

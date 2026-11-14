@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { showToast } from '@devvit/web/client';
 import {
   advanceTransit,
   applyScan,
@@ -10,10 +11,14 @@ import {
   getCurrentStop,
   resolveStationChoice,
   type DailyRoute,
+  type DailySummaryResponse,
   type DecisionChoice,
+  type PostCommentResponse,
   type RunState,
   type ScanMode,
   type ScanResult,
+  type StopChoiceRecord,
+  type SubmitRunResponse,
 } from '../../shared/engine/index.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { ComicPortrait } from './ComicPortrait.tsx';
@@ -50,7 +55,7 @@ const TOUR_PROMPTS: Record<Exclude<TourStep, null>, TourPrompt> = {
   },
   3: {
     badge: 'STEP 3/4 • FAMILIES & CARGO',
-    body: 'Amina & Kofi need 2 seats together. Their bio clues look clean, plus she carries a heavy satchel. Tap CHECK BAG to inspect cargo.',
+    body: 'Darya & Pavel (from Belarus) need 2 seats together. Their bio clues look clean, plus she hauls a heavy diesel flask. Tap CHECK BAG.',
   },
   4: {
     badge: 'STEP 4/4 • BOARD & SALVAGE',
@@ -60,6 +65,12 @@ const TOUR_PROMPTS: Record<Exclude<TourStep, null>, TourPrompt> = {
 
 function getTodayUtcId(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function getPastUtcId(daysAgo: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
 }
 
 function readTourSeen(): boolean {
@@ -85,10 +96,15 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
   const [tourStep, setTourStep] = useState<TourStep>(null);
   const [tourSeen, setTourSeen] = useState<boolean>(() => readTourSeen());
+  const [dailySummary, setDailySummary] = useState<DailySummaryResponse | null>(null);
+  const [awardedFlair, setAwardedFlair] = useState<string | null>(null);
+  const [commentStatus, setCommentStatus] = useState<'idle' | 'posting' | 'posted' | 'error'>('idle');
 
   const lastWholeSecRef = useRef<number>(5);
   const runStateRef = useRef<RunState>(runState);
   const scannedModeRef = useRef<ScanMode | null>(scannedMode);
+  const decisionsRef = useRef<StopChoiceRecord[]>([]);
+  const submittedRunRef = useRef<boolean>(false);
 
   useEffect(() => {
     runStateRef.current = runState;
@@ -107,7 +123,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     }
   }, []);
 
-  // Try fetching canonical server route when running inside Devvit Web; fall back silently to local deterministic generator
+  // Try fetching canonical server route + daily summary when running inside Devvit Web; fall back silently to local deterministic generator
   useEffect(() => {
     if (routeId === TOUR_ROUTE_ID) return;
 
@@ -120,6 +136,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     setBanner(null);
     setScannedMode(null);
     setScanResult(null);
+    setAwardedFlair(null);
+    setCommentStatus('idle');
+    decisionsRef.current = [];
+    submittedRunRef.current = false;
 
     fetch(`/api/route/daily?routeId=${encodeURIComponent(routeId)}`)
       .then((res) => (res.ok ? res.json() : null))
@@ -130,6 +150,17 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       })
       .catch(() => {
         // Standalone Vite browser mode uses deterministic local route
+      });
+
+    fetch(`/api/daily/summary?routeId=${encodeURIComponent(routeId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: DailySummaryResponse | null) => {
+        if (active && data) {
+          setDailySummary(data);
+        }
+      })
+      .catch(() => {
+        // Standalone Vite browser mode has no Redis summary
       });
 
     return () => {
@@ -157,6 +188,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     soundEngine.init();
     soundEngine.horn();
     const fresh = createRunState(route);
+    decisionsRef.current = [];
+    submittedRunRef.current = false;
+    setAwardedFlair(null);
+    setCommentStatus('idle');
     setCopiedShare(false);
     setTourStep(route.routeId === TOUR_ROUTE_ID ? 1 : null);
     startStationApproach(fresh);
@@ -166,6 +201,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     soundEngine.init();
     soundEngine.horn();
     const tourRoute = createTourRoute();
+    decisionsRef.current = [];
+    submittedRunRef.current = false;
+    setAwardedFlair(null);
+    setCommentStatus('idle');
     setRouteId(TOUR_ROUTE_ID);
     setRoute(tourRoute);
     const fresh = createRunState(tourRoute);
@@ -187,6 +226,11 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     setRouteId(randomSeed);
   };
 
+  const handleSelectArchiveDate = (daysAgo: number) => {
+    setTourStep(null);
+    setRouteId(getPastUtcId(daysAgo));
+  };
+
   const handleResetDaily = () => {
     setTourStep(null);
     setRouteId(getTodayUtcId());
@@ -200,6 +244,19 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         soundEngine.boardDoor();
       } else {
         soundEngine.horn();
+      }
+
+      const activeStop = getCurrentStop(runStateRef.current);
+      if (activeStop) {
+        decisionsRef.current = [
+          ...decisionsRef.current,
+          {
+            stopNumber: activeStop.stopNumber,
+            archetypeId: activeStop.archetypeId,
+            choice,
+            scannedMode: scannedModeRef.current,
+          },
+        ];
       }
 
       const resolved = resolveStationChoice(
@@ -373,6 +430,94 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     runState.status === 'FAILED_FUEL' ||
     runState.status === 'FAILED_HULL';
   const summary = useMemo(() => computeFinalSummary(runState), [runState]);
+
+  useEffect(() => {
+    if (!isGameOver || beat !== 'IDLE' || isTourRoute || submittedRunRef.current) return;
+    submittedRunRef.current = true;
+
+    const cured = runState.passengers.some((p) => p.traits.includes('VACCINE'));
+    const isOfficialDaily = routeId === getTodayUtcId();
+
+    fetch('/api/run/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        routeId,
+        decisions: decisionsRef.current,
+        score: summary.finalScore,
+        tier: summary.tier,
+        rankTitle: summary.rankTitle,
+        outcomeStatus: runState.status,
+        seatsUsed: runState.seatsUsed,
+        fuel: runState.fuel,
+        humanity: runState.humanity,
+        cured,
+        isOfficialDaily,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: SubmitRunResponse | null) => {
+        if (!data) return;
+        setDailySummary(data.summary);
+        if (data.awardedFlair) {
+          setAwardedFlair(data.awardedFlair);
+          try {
+            showToast({ text: `Flair unlocked: ${data.awardedFlair}`, appearance: 'success' });
+          } catch {
+            // Standalone Vite mode ignores Devvit toast
+          }
+        }
+      })
+      .catch(() => {
+        // Standalone Vite preview has no Devvit backend
+      });
+  }, [
+    beat,
+    isGameOver,
+    isTourRoute,
+    routeId,
+    runState.fuel,
+    runState.humanity,
+    runState.passengers,
+    runState.seatsUsed,
+    runState.status,
+    summary.finalScore,
+    summary.rankTitle,
+    summary.tier,
+  ]);
+
+  const handlePostComment = async () => {
+    if (commentStatus === 'posting' || commentStatus === 'posted') return;
+    setCommentStatus('posting');
+    try {
+      const res = await fetch('/api/run/comment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          routeId: route.routeId,
+          routeNumber: route.routeNumber,
+          score: summary.finalScore,
+          tier: summary.tier,
+          rankTitle: summary.rankTitle,
+          shareGrid: summary.shareGrid,
+          streak: dailySummary?.streak ?? 0,
+        }),
+      });
+      const data = (await res.json()) as PostCommentResponse;
+      if (res.ok && data.ok) {
+        setCommentStatus('posted');
+        try {
+          showToast({ text: 'Recap posted to thread!', appearance: 'success' });
+        } catch {
+          // Standalone mode
+        }
+      } else {
+        setCommentStatus('error');
+      }
+    } catch {
+      setCommentStatus('error');
+    }
+  };
 
   const copyShareManifest = () => {
     const text = `DILEMMA EXPRESS | Route #${route.routeNumber} (${route.routeId})\nSaved: ${runState.seatsUsed}/5 | Humanity: ${runState.humanity} | ${summary.rankTitle}\n${summary.shareGrid}`;
@@ -682,7 +827,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
             >
               PULL THE LEVER
             </button>
-            <div className="flex flex-wrap justify-center gap-2 pt-1">
+            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
               <button
                 type="button"
                 onClick={handleStartTour}
@@ -702,7 +847,21 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               >
                 New Practice Seed
               </button>
-              {routeId.startsWith('PRACTICE-') && (
+              <button
+                type="button"
+                onClick={() => handleSelectArchiveDate(1)}
+                className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
+              >
+                Yesterday
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectArchiveDate(2)}
+                className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
+              >
+                2 Days Ago
+              </button>
+              {routeId !== getTodayUtcId() && (
                 <button
                   type="button"
                   onClick={handleResetDaily}
@@ -712,17 +871,38 @@ export function GameCab({ initialRouteId }: GameCabProps) {
                 </button>
               )}
             </div>
+            {dailySummary && (dailySummary.totalRuns > 0 || dailySummary.streak > 0) && (
+              <div className="text-[10px] font-bold tracking-wide text-amber-300/90">
+                {dailySummary.totalRuns > 0
+                  ? `${dailySummary.survivalRate}% Subreddit Survival (${dailySummary.totalRuns} runs)`
+                  : 'First run of the day'}
+                {dailySummary.streak > 0 ? ` • ${dailySummary.streak}d Streak` : ''}
+              </div>
+            )}
           </div>
         )}
 
         {/* END OF RUN MODAL */}
         {isGameOver && beat === 'IDLE' && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2.5 bg-[#0b0b10]/96 p-4 text-center text-white">
-            <div className="-skew-x-6 border-2 border-black bg-amber-400 px-3 py-0.5 text-[10px] font-black tracking-wider text-[#0b0b10]">
-              {isTourRoute
-                ? `TRAINING COMPLETE • SCORE ${summary.finalScore}`
-                : `TIER ${summary.tier} • SCORE ${summary.finalScore}`}
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-[#0b0b10]/96 p-4 text-center text-white">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <div className="-skew-x-6 border-2 border-black bg-amber-400 px-3 py-0.5 text-[10px] font-black tracking-wider text-[#0b0b10]">
+                {isTourRoute
+                  ? `TRAINING COMPLETE • SCORE ${summary.finalScore}`
+                  : `TIER ${summary.tier} • SCORE ${summary.finalScore}`}
+              </div>
+              {!isTourRoute && dailySummary && dailySummary.streak > 0 && (
+                <div className="border-2 border-black bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                  {dailySummary.streak}D STREAK
+                </div>
+              )}
+              {awardedFlair && (
+                <div className="border-2 border-black bg-cyan-400 px-2 py-0.5 text-[10px] font-black text-[#0b0b10]">
+                  FLAIR: {awardedFlair}
+                </div>
+              )}
             </div>
+
             <h2 className="font-comic-display text-2xl tracking-wider text-[#f3ede0] drop-shadow-[3px_3px_0_#e11d48]">
               {isTourRoute ? 'READY FOR SECTOR 9' : summary.rankTitle}
             </h2>
@@ -736,30 +916,68 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               )}
             </div>
 
-            <div className="bg-newsprint comic-scroll flex max-h-[210px] w-full flex-col gap-1.5 overflow-y-auto border-[3px] border-black p-2 text-left text-[#0b0b10]">
-              {runState.log.map((item) => (
-                <div key={item.stopNumber} className="border-b-2 border-[#dfd5c0] pb-1 text-[11px]">
-                  <div className="flex justify-between font-black">
-                    <span>
-                      #{item.stopNumber} {item.name}
-                    </span>
-                    <span className={item.isGoodOutcome ? 'text-emerald-700' : 'text-rose-600'}>
-                      {item.outcomeLabel}
-                    </span>
+            <div className="bg-newsprint comic-scroll flex max-h-[195px] w-full flex-col gap-1.5 overflow-y-auto border-[3px] border-black p-2 text-left text-[#0b0b10]">
+              {runState.log.map((item) => {
+                const hiveStat = dailySummary?.perStop.find((s) => s.stopNumber === item.stopNumber);
+                return (
+                  <div key={item.stopNumber} className="border-b-2 border-[#dfd5c0] pb-1 text-[11px]">
+                    <div className="flex justify-between font-black">
+                      <span>
+                        #{item.stopNumber} {item.name}
+                      </span>
+                      <span className={item.isGoodOutcome ? 'text-emerald-700' : 'text-rose-600'}>
+                        {item.outcomeLabel}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-700">{item.detail}</div>
+                    {!isTourRoute && hiveStat && hiveStat.total > 0 && (
+                      <div className="mt-0.5 text-[9.5px] font-black text-sky-900">
+                        Reddit Hive-Mind ({hiveStat.total}): {hiveStat.boardedPct}% boarded •{' '}
+                        {hiveStat.leftPct}% left
+                      </div>
+                    )}
                   </div>
-                  <div className="text-[10px] font-semibold text-slate-700">{item.detail}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
+
+            {!isTourRoute && dailySummary && dailySummary.leaderboard.length > 0 && (
+              <div className="w-full border-2 border-slate-700 bg-[#171a24] px-2.5 py-1 text-left text-[10px]">
+                <div className="font-black tracking-wider text-amber-400 uppercase">
+                  Today&apos;s Top Conductors
+                </div>
+                <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 font-bold text-slate-200">
+                  {dailySummary.leaderboard.slice(0, 3).map((entry, idx) => (
+                    <span key={entry.username}>
+                      #{idx + 1} u/{entry.username} ({entry.score})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {!isTourRoute && (
               <div className="flex w-full gap-2">
                 <button
                   type="button"
                   onClick={copyShareManifest}
-                  className="flex-1 border-2 border-white bg-slate-800 py-2 text-[11px] font-black tracking-wide text-amber-300 uppercase"
+                  className="flex-1 border-2 border-white bg-slate-800 py-2 text-[10.5px] font-black tracking-wide text-amber-300 uppercase"
                 >
                   {copiedShare ? 'COPIED RECAP!' : `COPY ${summary.shareGrid}`}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePostComment}
+                  disabled={commentStatus === 'posting' || commentStatus === 'posted'}
+                  className="border-2 border-cyan-300 bg-cyan-900 px-3 py-2 text-[10.5px] font-black tracking-wide text-cyan-100 uppercase disabled:opacity-55"
+                >
+                  {commentStatus === 'posting'
+                    ? 'POSTING...'
+                    : commentStatus === 'posted'
+                      ? 'POSTED!'
+                      : commentStatus === 'error'
+                        ? 'REDDIT ONLY'
+                        : 'POST COMMENT'}
                 </button>
               </div>
             )}

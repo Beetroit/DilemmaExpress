@@ -217,3 +217,73 @@ export interface ResolutionEffect {
   triggerShake: boolean;
   nextState: RunState;
 }
+
+export type ScoreTier = 'S' | 'A' | 'B' | 'C' | 'F';
+
+export interface StopChoiceRecord {
+  stopNumber: number;
+  archetypeId: string;
+  choice: DecisionChoice;
+  scannedMode: ScanMode | null;
+}
+
+export interface HiveMindStopStat {
+  stopNumber: number;
+  total: number;
+  boardedPct: number;
+  leftPct: number;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  score: number;
+}
+
+export interface DailySummaryResponse {
+  routeId: string;
+  totalRuns: number;
+  victories: number;
+  survivalRate: number;
+  streak: number;
+  alreadyPlayedOfficial: boolean;
+  myBestScore: number | null;
+  perStop: HiveMindStopStat[];
+  leaderboard: LeaderboardEntry[];
+  username: string | null;
+}
+
+export interface SubmitRunRequest {
+  routeId: string;
+  decisions: StopChoiceRecord[];
+  score: number;
+  tier: ScoreTier;
+  rankTitle: string;
+  outcomeStatus: GameStatus;
+  seatsUsed: number;
+  fuel: number;
+  humanity: number;
+  cured: boolean;
+  isOfficialDaily: boolean;
+}
+
+export interface SubmitRunResponse {
+  acceptedOfficial: boolean;
+  streak: number;
+  awardedFlair: string | null;
+  summary: DailySummaryResponse;
+}
+
+export interface PostCommentRequest {
+  routeId: string;
+  routeNumber: number;
+  score: number;
+  tier: ScoreTier;
+  rankTitle: string;
+  shareGrid: string;
+  streak: number;
+}
+
+export interface PostCommentResponse {
+  ok: boolean;
+  reason?: string;
+}
