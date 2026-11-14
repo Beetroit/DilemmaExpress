@@ -6,6 +6,7 @@ import {
   canBoardStop,
   computeFinalSummary,
   createRunState,
+  createTourRoute,
   generateDailyRoute,
   isRouteBalanced,
   resolveStationChoice,
@@ -93,4 +94,30 @@ test('leaving everyone behind triggers fuel failure before Citadel', () => {
   assert.equal(state.status, 'FAILED_FUEL');
   const summary = computeFinalSummary(state);
   assert.equal(summary.tier, 'F');
+});
+
+test('createTourRoute builds 2-stop training route with infected stop 1 and clean 2-seat family stop 2', () => {
+  const tour = createTourRoute();
+  assert.equal(tour.routeId, 'TRAINING-001');
+  assert.equal(tour.stops.length, 2);
+  assert.equal(tour.stops[0]?.truth.isInfected, true);
+  assert.equal(tour.stops[1]?.truth.isInfected, false);
+  assert.equal(tour.stops[1]?.seatsRequired, 2);
+
+  let state = createRunState(tour);
+  const bio = applyScan(state, 'BIO');
+  if (!bio) assert.fail('Expected BIO scan');
+  assert.equal(bio.result.ok, false);
+
+  const step1 = resolveStationChoice(bio.nextState, 'LEAVE', 'BIO');
+  state = advanceTransit(step1.nextState).nextState;
+
+  const cargo = applyScan(state, 'CARGO');
+  if (!cargo) assert.fail('Expected CARGO scan');
+  assert.equal(cargo.result.ok, true);
+
+  const step2 = resolveStationChoice(cargo.nextState, 'BOARD', 'CARGO');
+  state = advanceTransit(step2.nextState).nextState;
+  assert.equal(state.status, 'VICTORY');
+  assert.equal(state.seatsUsed, 2);
 });

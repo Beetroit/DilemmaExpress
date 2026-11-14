@@ -583,17 +583,25 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={!canScan}
+              disabled={!canBioScan}
               onClick={() => handleScan('BIO')}
-              className="comic-shadow-sm border-2 border-black bg-slate-800 py-1.5 text-[10.5px] font-black tracking-wide text-sky-100 uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none"
+              className={`comic-shadow-sm border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+                tourStep === 1
+                  ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
+                  : 'bg-slate-800 text-sky-100'
+              }`}
             >
               Bio-Scan (-1.0s)
             </button>
             <button
               type="button"
-              disabled={!canScan}
+              disabled={!canCargoScan}
               onClick={() => handleScan('CARGO')}
-              className="comic-shadow-sm border-2 border-black bg-slate-800 py-1.5 text-[10.5px] font-black tracking-wide text-sky-100 uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none"
+              className={`comic-shadow-sm border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+                tourStep === 3
+                  ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
+                  : 'bg-slate-800 text-sky-100'
+              }`}
             >
               Check Bag (-1.0s)
             </button>
@@ -602,9 +610,11 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              disabled={!canAct}
+              disabled={!canLeave}
               onClick={() => handleDecision('LEAVE')}
-              className="comic-shadow-md flex flex-col items-center border-[3px] border-[#0b0b10] bg-rose-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none"
+              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-rose-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+                tourStep === 2 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
+              }`}
             >
               <span className="font-comic-display text-base tracking-wider">FULL THROTTLE</span>
               <span className="text-[9.5px] font-bold opacity-90">Leave Behind</span>
@@ -613,7 +623,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               disabled={!canBoard}
               onClick={() => handleDecision('BOARD')}
-              className="comic-shadow-md flex flex-col items-center border-[3px] border-[#0b0b10] bg-emerald-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none"
+              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-emerald-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+                tourStep === 4 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
+              }`}
             >
               <span className="font-comic-display text-base tracking-wider">BOARD CABIN</span>
               <span className="text-[9.5px] font-bold opacity-90">
@@ -670,7 +682,19 @@ export function GameCab({ initialRouteId }: GameCabProps) {
             >
               PULL THE LEVER
             </button>
-            <div className="flex gap-2 pt-1">
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleStartTour}
+                className="flex items-center gap-1.5 border border-cyan-400 bg-slate-800 px-2.5 py-1 text-[10px] font-black text-cyan-200 uppercase hover:border-amber-400"
+              >
+                <span>30s Training Run</span>
+                {!tourSeen && (
+                  <span className="bg-amber-400 px-1 py-0.2 text-[8.5px] font-black text-[#0b0b10]">
+                    NEW
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={handlePracticeShuffle}
@@ -695,10 +719,12 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         {isGameOver && beat === 'IDLE' && (
           <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2.5 bg-[#0b0b10]/96 p-4 text-center text-white">
             <div className="-skew-x-6 border-2 border-black bg-amber-400 px-3 py-0.5 text-[10px] font-black tracking-wider text-[#0b0b10]">
-              TIER {summary.tier} • SCORE {summary.finalScore}
+              {isTourRoute
+                ? `TRAINING COMPLETE • SCORE ${summary.finalScore}`
+                : `TIER ${summary.tier} • SCORE ${summary.finalScore}`}
             </div>
             <h2 className="font-comic-display text-2xl tracking-wider text-[#f3ede0] drop-shadow-[3px_3px_0_#e11d48]">
-              {summary.rankTitle}
+              {isTourRoute ? 'READY FOR SECTOR 9' : summary.rankTitle}
             </h2>
             <div className="text-xs font-bold text-slate-300">
               {runState.failReason ? (
@@ -710,7 +736,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               )}
             </div>
 
-            <div className="bg-newsprint flex max-h-[210px] w-full flex-col gap-1.5 overflow-y-auto border-[3px] border-black p-2 text-left text-[#0b0b10]">
+            <div className="bg-newsprint comic-scroll flex max-h-[210px] w-full flex-col gap-1.5 overflow-y-auto border-[3px] border-black p-2 text-left text-[#0b0b10]">
               {runState.log.map((item) => (
                 <div key={item.stopNumber} className="border-b-2 border-[#dfd5c0] pb-1 text-[11px]">
                   <div className="flex justify-between font-black">
@@ -726,31 +752,54 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               ))}
             </div>
 
-            <div className="flex w-full gap-2">
-              <button
-                type="button"
-                onClick={copyShareManifest}
-                className="flex-1 border-2 border-white bg-slate-800 py-2 text-[11px] font-black tracking-wide text-amber-300 uppercase"
-              >
-                {copiedShare ? 'COPIED RECAP!' : `COPY ${summary.shareGrid}`}
-              </button>
-            </div>
+            {!isTourRoute && (
+              <div className="flex w-full gap-2">
+                <button
+                  type="button"
+                  onClick={copyShareManifest}
+                  className="flex-1 border-2 border-white bg-slate-800 py-2 text-[11px] font-black tracking-wide text-amber-300 uppercase"
+                >
+                  {copiedShare ? 'COPIED RECAP!' : `COPY ${summary.shareGrid}`}
+                </button>
+              </div>
+            )}
 
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleStartRun}
-                className="comic-shadow-md font-comic-display border-[3px] border-white bg-rose-600 px-5 py-2 text-base tracking-wider text-white uppercase"
-              >
-                REPLAY ROUTE
-              </button>
-              <button
-                type="button"
-                onClick={handlePracticeShuffle}
-                className="border-2 border-slate-500 bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200 uppercase"
-              >
-                RANDOM ROUTE
-              </button>
+              {isTourRoute ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleResetDaily}
+                    className="comic-shadow-md font-comic-display border-[3px] border-white bg-rose-600 px-5 py-2 text-base tracking-wider text-white uppercase"
+                  >
+                    PLAY TODAY&apos;S DAILY
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartRun}
+                    className="border-2 border-slate-500 bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200 uppercase"
+                  >
+                    REPLAY TRAINING
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleStartRun}
+                    className="comic-shadow-md font-comic-display border-[3px] border-white bg-rose-600 px-5 py-2 text-base tracking-wider text-white uppercase"
+                  >
+                    REPLAY ROUTE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePracticeShuffle}
+                    className="border-2 border-slate-500 bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200 uppercase"
+                  >
+                    RANDOM ROUTE
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
