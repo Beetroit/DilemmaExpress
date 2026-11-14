@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "customConditions": ["browser"],
+    "types": ["vite/client"]
+  },
+  "include": [".", "../shared"],
+  "exclude": ["../shared/**/*.test.ts"]
+}

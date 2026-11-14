@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  advanceTransit,
+  applyScan,
+  canBoardStop,
+  computeFinalSummary,
+  createRunState,
+  generateDailyRoute,
+  isRouteBalanced,
+  resolveStationChoice,
+} from './index.ts';
+
+test('generateDailyRoute is deterministic for the same routeId', () => {
+  const r1 = generateDailyRoute('2026-11-15');
+  const r2 = generateDailyRoute('2026-11-15');
+  assert.deepEqual(r1, r2);
+  assert.equal(r1.stops.length, 6);
+});
+
+test('100 consecutive generated dates pass balance validation', () => {
+  for (let d = 1; d <= 100; d++) {
+    const day = String(((d - 1) % 28) + 1).padStart(2, '0');
+    const month = String(Math.floor((d - 1) / 28) + 1).padStart(2, '0');
+    const route = generateDailyRoute(`2027-${month}-${day}`);
+    assert.equal(isRouteBalanced(route), true, `Unbalanced route for 2027-${month}-${day}`);
+    assert.equal(
+      route.stops.some((s) => s.seatsRequired === 2),
+      true,
+      'Expected at least one 2-seat family dilemma',
+    );
+  }
+});
+
+test('2-seat family boarding enforces cabin seat capacity', () => {
+  const route = generateDailyRoute('2026-11-15');
+  let state = createRunState(route);
+  state = {
+    ...state,
+    seatsUsed: 4,
+    passengers: [
+      {
+        id: 'filler-1',
+        name: 'Filler A',
+        seatCode: 'FAM',
+        seatsRequired: 2,
+        traits: ['FAMILY'],
+        nationalityLabel: 'Test',
+      },
+      {
+        id: 'filler-2',
+        name: 'Filler B',
+        seatCode: 'ELD',
+        seatsRequired: 2,
+        traits: ['FAMILY'],
+        nationalityLabel: 'Test',
+      },
+    ],
+  };
+
+  const familyStop = route.stops.find((s) => s.seatsRequired === 2);
+  if (!familyStop) {
+    assert.fail('Expected a 2-seat family stop');
+  }
+  assert.equal(canBoardStop(state, familyStop), false);
+});
+
+test('applyScan deducts scan charge and returns truth-consistent result', () => {
+  const route = generateDailyRoute('2026-11-15');
+  const state = createRunState(route);
+  const startScans = state.scansLeft;
+  const scanned = applyScan(state, 'BIO');
+  if (!scanned) {
+    assert.fail('Expected scan result');
+  }
+  assert.equal(scanned.nextState.scansLeft, startScans - 1);
+  assert.equal(scanned.result.summary, route.stops[0]?.truth.bioScan.summary);
+});
+
+test('leaving everyone behind triggers fuel failure before Citadel', () => {
+  const route = generateDailyRoute('2026-11-15');
+  let state = createRunState(route);
+
+  for (let i = 0; i < route.stops.length; i++) {
+    const res = resolveStationChoice(state, 'LEAVE', null);
+    const transit = advanceTransit(res.nextState);
+    state = transit.nextState;
+    if (state.status === 'FAILED_FUEL' || state.status === 'FAILED_HULL') {
+      break;
+    }
+  }
+
+  assert.equal(state.status, 'FAILED_FUEL');
+  const summary = computeFinalSummary(state);
+  assert.equal(summary.tier, 'F');
+});
