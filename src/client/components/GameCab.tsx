@@ -5,6 +5,7 @@ import {
   canBoardStop,
   computeFinalSummary,
   createRunState,
+  createTourRoute,
   generateDailyRoute,
   getCurrentStop,
   resolveStationChoice,
@@ -28,8 +29,45 @@ interface BannerState {
   tone: 'good' | 'warn' | 'danger' | 'cure';
 }
 
+const TOUR_ROUTE_ID = 'TRAINING-001';
+const TOUR_SEEN_KEY = 'dilemma_express_tour_seen';
+
+type TourStep = null | 1 | 2 | 3 | 4;
+
+interface TourPrompt {
+  badge: string;
+  body: string;
+}
+
+const TOUR_PROMPTS: Record<Exclude<TourStep, null>, TourPrompt> = {
+  1: {
+    badge: 'STEP 1/4 • WATCH THE SIGNS',
+    body: 'Fuel burns each stop & you only have 5 seats. Chidi looks rattled with a wrapped hand. Tap BIO-SCAN to check for infection.',
+  },
+  2: {
+    badge: 'STEP 2/4 • LEAVE THE INFECTED',
+    body: 'Bite confirmed! Boarding an infected rider causes a cabin outbreak (-Hull & kills a passenger). Tap FULL THROTTLE now.',
+  },
+  3: {
+    badge: 'STEP 3/4 • FAMILIES & CARGO',
+    body: 'Amina & Kofi need 2 seats together. Their bio clues look clean, plus she carries a heavy satchel. Tap CHECK BAG to inspect cargo.',
+  },
+  4: {
+    badge: 'STEP 4/4 • BOARD & SALVAGE',
+    body: 'Cargo scan found emergency fuel (+15% Fuel)! Note: Check Bag never detects bites. Tap BOARD CABIN to rescue both.',
+  },
+};
+
 function getTodayUtcId(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function readTourSeen(): boolean {
+  try {
+    return window.localStorage.getItem(TOUR_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function GameCab({ initialRouteId }: GameCabProps) {
@@ -45,6 +83,8 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const [shaking, setShaking] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
+  const [tourStep, setTourStep] = useState<TourStep>(null);
+  const [tourSeen, setTourSeen] = useState<boolean>(() => readTourSeen());
 
   const lastWholeSecRef = useRef<number>(5);
   const runStateRef = useRef<RunState>(runState);
@@ -58,10 +98,22 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     scannedModeRef.current = scannedMode;
   }, [scannedMode]);
 
+  const markTourSeen = useCallback(() => {
+    setTourSeen(true);
+    try {
+      window.localStorage.setItem(TOUR_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage failures in sandboxed frames
+    }
+  }, []);
+
   // Try fetching canonical server route when running inside Devvit Web; fall back silently to local deterministic generator
   useEffect(() => {
+    if (routeId === TOUR_ROUTE_ID) return;
+
     let active = true;
     const localRoute = generateDailyRoute(routeId);
+    setTourStep(null);
     setRoute(localRoute);
     setRunState(createRunState(localRoute));
     setBeat('IDLE');
@@ -91,6 +143,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     setScannedMode(null);
     setScanResult(null);
     setBanner(null);
+    if (targetState.route.routeId === TOUR_ROUTE_ID) {
+      setTourStep(targetState.stopIndex === 0 ? 1 : 3);
+    }
     setRunState({ ...targetState, status: 'APPROACH' });
     setTimeLeft(targetState.route.modifier.approachSeconds);
     lastWholeSecRef.current = Math.ceil(targetState.route.modifier.approachSeconds);
@@ -103,15 +158,37 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     soundEngine.horn();
     const fresh = createRunState(route);
     setCopiedShare(false);
+    setTourStep(route.routeId === TOUR_ROUTE_ID ? 1 : null);
     startStationApproach(fresh);
   };
 
+  const handleStartTour = () => {
+    soundEngine.init();
+    soundEngine.horn();
+    const tourRoute = createTourRoute();
+    setRouteId(TOUR_ROUTE_ID);
+    setRoute(tourRoute);
+    const fresh = createRunState(tourRoute);
+    setCopiedShare(false);
+    setTourStep(1);
+    startStationApproach(fresh);
+  };
+
+  const handleSkipTour = () => {
+    markTourSeen();
+    setTourStep(null);
+    setBanner(null);
+    setRouteId(getTodayUtcId());
+  };
+
   const handlePracticeShuffle = () => {
+    setTourStep(null);
     const randomSeed = `PRACTICE-${Math.floor(1000 + Math.random() * 9000)}`;
     setRouteId(randomSeed);
   };
 
   const handleResetDaily = () => {
+    setTourStep(null);
     setRouteId(getTodayUtcId());
   };
 
@@ -162,6 +239,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               transit.nextState.status === 'FAILED_FUEL' ||
               transit.nextState.status === 'FAILED_HULL'
             ) {
+              if (transit.nextState.route.routeId === TOUR_ROUTE_ID) {
+                setTourStep(null);
+                markTourSeen();
+              }
               setBanner(null);
               setBeat('IDLE');
             } else {
@@ -176,6 +257,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           transit.nextState.status === 'FAILED_FUEL' ||
           transit.nextState.status === 'FAILED_HULL'
         ) {
+          if (transit.nextState.route.routeId === TOUR_ROUTE_ID) {
+            setTourStep(null);
+            markTourSeen();
+          }
           setBanner(null);
           setRunState(transit.nextState);
           setBeat('IDLE');
@@ -184,12 +269,12 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         }
       }, 2000);
     },
-    [beat, startStationApproach],
+    [beat, markTourSeen, startStationApproach],
   );
 
-  // 2-Beat Clock Loop
+  // 2-Beat Clock Loop (paused while Guided Tour is active)
   useEffect(() => {
-    if (beat !== 'APPROACH' && beat !== 'LOCK') return;
+    if ((beat !== 'APPROACH' && beat !== 'LOCK') || tourStep !== null) return;
 
     const interval = window.setInterval(() => {
       setTimeLeft((prev) => {
@@ -221,10 +306,13 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     }, 50);
 
     return () => window.clearInterval(interval);
-  }, [beat, handleDecision]);
+  }, [beat, handleDecision, tourStep]);
 
   const handleScan = (mode: ScanMode) => {
     if ((beat !== 'APPROACH' && beat !== 'LOCK') || scannedMode !== null) return;
+    if (tourStep === 1 && mode !== 'BIO') return;
+    if (tourStep === 3 && mode !== 'CARGO') return;
+
     const applied = applyScan(runState, mode);
     if (!applied) return;
 
@@ -232,7 +320,14 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     setRunState(applied.nextState);
     setScannedMode(mode);
     setScanResult(applied.result);
-    setTimeLeft((t) => Math.max(0.8, t - 1.0));
+
+    if (tourStep === 1 && mode === 'BIO') {
+      setTourStep(2);
+    } else if (tourStep === 3 && mode === 'CARGO') {
+      setTourStep(4);
+    } else {
+      setTimeLeft((t) => Math.max(0.8, t - 1.0));
+    }
   };
 
   const toggleMute = () => {
@@ -262,10 +357,16 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const totalPhaseDuration =
     beat === 'APPROACH' ? route.modifier.approachSeconds : route.modifier.lockSeconds;
   const clockPct = Math.max(0, Math.min(100, (timeLeft / totalPhaseDuration) * 100));
+  const tourActive = tourStep !== null;
+  const tourPrompt = tourStep !== null ? TOUR_PROMPTS[tourStep] : null;
+  const isTourRoute = routeId === TOUR_ROUTE_ID;
   const canAct = beat === 'APPROACH' || beat === 'LOCK';
-  const canBoard =
-    canAct && currentStop !== null && canBoardStop(runState, currentStop);
   const canScan = canAct && runState.scansLeft > 0 && scannedMode === null;
+  const canBioScan = canScan && (!tourActive || tourStep === 1);
+  const canCargoScan = canScan && (!tourActive || tourStep === 3);
+  const canLeave = canAct && (!tourActive || tourStep === 2);
+  const canBoard =
+    canAct && currentStop !== null && canBoardStop(runState, currentStop) && (!tourActive || tourStep === 4);
 
   const isGameOver =
     runState.status === 'VICTORY' ||
@@ -364,7 +465,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           />
 
           <div className="comic-shadow-sm absolute top-2 left-2 border-2 border-[#0b0b10] bg-amber-400 px-2 py-0.5 text-[10px] font-black tracking-wide text-[#0b0b10] uppercase">
-            ROUTE #{route.routeNumber}
+            {isTourRoute ? 'TRAINING RUN' : `ROUTE #${route.routeNumber}`}
           </div>
           <div className="comic-shadow-sm absolute top-2 right-2 border-2 border-[#0b0b10] bg-cyan-400 px-2 py-0.5 text-[10px] font-black text-[#0b0b10]">
             {runState.scansLeft} {runState.scansLeft === 1 ? 'SCAN' : 'SCANS'}
@@ -390,24 +491,43 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         <div className="relative h-6 shrink-0 border-b-4 border-[#0b0b10] bg-[#0b0b10]">
           <div
             className={`h-full transition-[width] duration-75 linear ${
-              beat === 'LOCK' ? 'bg-rose-600' : 'bg-amber-500'
+              tourActive ? 'bg-cyan-700' : beat === 'LOCK' ? 'bg-rose-600' : 'bg-amber-500'
             }`}
-            style={{ width: canAct ? `${clockPct}%` : '100%' }}
+            style={{ width: canAct && !tourActive ? `${clockPct}%` : '100%' }}
           />
           <div className="absolute inset-0 flex items-center justify-between px-2.5 text-[11px] font-black tracking-wider text-white drop-shadow-[1px_1px_0_#000]">
             <span>
-              {beat === 'APPROACH'
-                ? 'BEAT 1: OBSERVE'
-                : beat === 'LOCK'
-                  ? 'BEAT 2: HORDE CLOSING!'
-                  : route.modifier.name}
+              {tourActive
+                ? 'TOUR PAUSED • FOLLOW PROMPT'
+                : beat === 'APPROACH'
+                  ? 'BEAT 1: OBSERVE'
+                  : beat === 'LOCK'
+                    ? 'BEAT 2: HORDE CLOSING!'
+                    : route.modifier.name}
             </span>
-            <span>{canAct ? `${Math.max(0, timeLeft).toFixed(1)}s` : '--'}</span>
+            <span>{tourActive ? 'PAUSED' : canAct ? `${Math.max(0, timeLeft).toFixed(1)}s` : '--'}</span>
           </div>
         </div>
 
         {/* NEWSPRINT DOSSIER CARD */}
-        <div className="bg-newsprint flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5">
+        <div className="bg-newsprint comic-scroll flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5">
+          {tourPrompt && canAct && (
+            <div className="comic-shadow-sm border-2 border-[#0b0b10] bg-amber-300 px-2.5 py-2 text-[#0b0b10]">
+              <div className="mb-0.5 flex items-center justify-between gap-2">
+                <span className="bg-[#0b0b10] px-1.5 py-0.5 text-[9.5px] font-black tracking-wider text-amber-300 uppercase">
+                  {tourPrompt.badge}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSkipTour}
+                  className="border border-[#0b0b10] bg-[#f3ede0] px-1.5 py-0.5 text-[9.5px] font-black uppercase hover:bg-white"
+                >
+                  Skip Tour
+                </button>
+              </div>
+              <p className="text-[11.5px] leading-snug font-bold">{tourPrompt.body}</p>
+            </div>
+          )}
           {currentStop && canAct ? (
             <>
               <div className="flex items-center justify-between border-b-[3px] border-[#0b0b10] pb-1">
