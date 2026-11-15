@@ -1,4 +1,5 @@
 import { CHARACTER_ARCHETYPES, MID_ROUTE_EVENTS, ROUTE_MODIFIERS } from './archetypes.ts';
+import { resolveDynamicStop } from './castPool.ts';
 import { createRng, pickOne } from './prng.ts';
 import type { CharacterArchetype, DailyRoute, PacingTier, ResolvedStop, RouteModifier } from './types.ts';
 
@@ -40,6 +41,7 @@ function buildCandidateRoute(
 ): DailyRoute {
   const rng = createRng(`${routeId}::v1::${nonce}`);
   const usedIds = new Set<string>();
+  const usedFirstNames = new Set<string>();
   const stops: ResolvedStop[] = [];
 
   for (let i = 0; i < PACING_SEQUENCE.length; i++) {
@@ -55,18 +57,7 @@ function buildCandidateRoute(
     usedIds.add(picked.id);
 
     const variant = pickOne(picked.variants, rng);
-    stops.push({
-      stopNumber: i + 1,
-      archetypeId: picked.id,
-      name: picked.name,
-      role: picked.role,
-      seatCode: picked.seatCode,
-      seatsRequired: picked.seatsRequired,
-      nationalityLabel: picked.visuals.nationalityLabel,
-      plea: variant.pleaOverride ?? picked.plea,
-      visuals: picked.visuals,
-      truth: variant,
-    });
+    stops.push(resolveDynamicStop(picked, variant, i + 1, rng, usedFirstNames));
   }
 
   const midEvent = pickOne(MID_ROUTE_EVENTS, rng);

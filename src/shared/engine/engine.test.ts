@@ -137,3 +137,74 @@ test('expanded archetype pool, modifiers, and mid-route events meet Phase 4 dept
     assert.equal(count >= 3, true, `Expected >= 3 archetypes in tier ${tier}, got ${count}`);
   }
 });
+
+test('generated routes enforce gender-locked hairstyles and zero facial hair on female passengers', () => {
+  const maleStyles = new Set(['none', 'fade', 'buzz', 'short_waves', 'short_afro']);
+  const femaleStyles = new Set(['none', 'braids', 'bob', 'afro_puff', 'bun', 'long_waves']);
+
+  for (let d = 1; d <= 40; d++) {
+    const route = generateDailyRoute(`2027-05-${String(d).padStart(2, '0')}`);
+    for (const stop of route.stops) {
+      const style = stop.visuals.hairStyle ?? 'none';
+      if (stop.gender === 'male') {
+        assert.equal(maleStyles.has(style), true, `Unexpected male hairStyle: ${style}`);
+      } else {
+        assert.equal(femaleStyles.has(style), true, `Unexpected female hairStyle: ${style}`);
+        assert.equal(stop.visuals.facialHair, false, `Female stop ${stop.name} had facialHair`);
+      }
+      if (stop.visuals.companion?.gender === 'female') {
+        const compStyle = stop.visuals.companion.hairStyle ?? 'none';
+        assert.equal(femaleStyles.has(compStyle), true, `Unexpected female companion hair: ${compStyle}`);
+      }
+    }
+  }
+});
+
+test('African characters sample weighted skin tones instead of uniform flat tone', () => {
+  const seenTones = new Set<string>();
+  for (let d = 1; d <= 60; d++) {
+    const route = generateDailyRoute(`2028-02-${String((d % 28) + 1).padStart(2, '0')}-${d}`);
+    for (const stop of route.stops) {
+      if (stop.visuals.region === 'african') {
+        seenTones.add(stop.visuals.skinTone);
+      }
+    }
+  }
+  assert.equal(seenTones.size >= 3, true, `Expected >= 3 African skin tones, got ${seenTones.size}`);
+});
+
+test('2-seat family pairings vary names and regional origins across routes', () => {
+  const pairedNames = new Set<string>();
+  const pairedNationalities = new Set<string>();
+  for (let d = 1; d <= 50; d++) {
+    const route = generateDailyRoute(`2029-04-${String((d % 28) + 1).padStart(2, '0')}-${d}`);
+    for (const stop of route.stops) {
+      if (stop.seatsRequired === 2) {
+        pairedNames.add(stop.name);
+        pairedNationalities.add(stop.nationalityLabel);
+      }
+    }
+  }
+  assert.equal(pairedNames.size >= 8, true, `Expected >= 8 dynamic family names, got ${pairedNames.size}`);
+  assert.equal(pairedNationalities.size >= 5, true, `Expected >= 5 family nationalities, got ${pairedNationalities.size}`);
+});
+
+test('user-facing engine copy contains zero em dashes', () => {
+  for (const arch of CHARACTER_ARCHETYPES) {
+    assert.equal(arch.plea.includes('—'), false, `Em dash in ${arch.id} plea`);
+    for (const v of arch.variants) {
+      assert.equal(v.truthSummary.includes('—'), false, `Em dash in ${v.id} truthSummary`);
+      assert.equal(v.bioScan.detail.includes('—'), false, `Em dash in ${v.id} bioScan`);
+      assert.equal(v.cargoScan.detail.includes('—'), false, `Em dash in ${v.id} cargoScan`);
+      for (const c of v.clues) {
+        assert.equal(c.includes('—'), false, `Em dash in ${v.id} clue`);
+      }
+    }
+  }
+  for (const mod of ROUTE_MODIFIERS) {
+    assert.equal(mod.description.includes('—'), false, `Em dash in modifier ${mod.id}`);
+  }
+  for (const ev of MID_ROUTE_EVENTS) {
+    assert.equal(ev.description.includes('—'), false, `Em dash in midEvent ${ev.id}`);
+  }
+});

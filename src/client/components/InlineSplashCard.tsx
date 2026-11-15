@@ -86,13 +86,21 @@ export function InlineSplashCard() {
         </div>
 
         <div className="bg-newsprint flex flex-1 flex-col justify-between p-4 text-center">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="font-comic-display text-lg tracking-wide text-[#0b0b10] uppercase">
-              SECTOR 9 EVACUATION DISPATCH
+              ROUTE #{route.routeNumber} READY
             </div>
-            <p className="mx-auto max-w-[340px] text-xs leading-relaxed font-bold text-slate-700">
-              {route.modifier.description} Read faces fast, manage diesel &amp; cabin space, and survive to the Citadel.
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-black text-[#0b0b10]">
+              <span className="border-2 border-[#0b0b10] bg-white px-2 py-0.5">
+                {route.modifier.startingScans} Scans
+              </span>
+              <span className="border-2 border-[#0b0b10] bg-white px-2 py-0.5">
+                5 Seats
+              </span>
+              <span className="border-2 border-[#0b0b10] bg-white px-2 py-0.5">
+                60% Fuel
+              </span>
+            </div>
           </div>
 
           <button
@@ -100,13 +108,13 @@ export function InlineSplashCard() {
             onClick={handleLaunch}
             className="comic-shadow-md font-comic-display mx-auto w-full max-w-[300px] border-[3px] border-[#0b0b10] bg-rose-600 py-3 text-xl tracking-wider text-white uppercase transition-transform hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5"
           >
-            {summary?.alreadyPlayedOfficial ? 'PLAY PRACTICE / REVIEW' : 'TAKE THE THROTTLE'}
+            {summary?.alreadyPlayedOfficial ? 'PRACTICE / REVIEW' : 'PLAY'}
           </button>
 
           <div className="text-[10px] font-extrabold tracking-wider text-slate-500 uppercase">
             {summary && summary.totalRuns > 0
-              ? `${summary.survivalRate}% SUBREDDIT SURVIVAL • ${summary.totalRuns} RUNS TODAY`
-              : 'REDDIT DAILY CHALLENGE • ~60s RUN'}
+              ? `${summary.survivalRate}% SURVIVAL • ${summary.totalRuns} RUNS TODAY`
+              : 'DAILY RUN • ~60S'}
           </div>
         </div>
       </div>

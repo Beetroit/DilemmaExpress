@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { telemetry } from '@devvit/analytics/client/reddit';
 import { showToast } from '@devvit/web/client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   advanceTransit,
   applyScan,
@@ -38,6 +38,7 @@ import {
   TrackIcon,
 } from './ComicIcons.tsx';
 import { ComicPortrait } from './ComicPortrait.tsx';
+import { DroneIntroCanvas } from './DroneIntroCanvas.tsx';
 import { ExteriorViewport } from './ExteriorViewport.tsx';
 
 interface GameCabProps {
@@ -53,23 +54,6 @@ interface BannerState {
 const TOUR_ROUTE_ID = 'TRAINING-001';
 const TOUR_SEEN_KEY = 'dilemma_express_tour_seen';
 
-const FEMALE_ARCHETYPE_IDS = new Set<string>([
-  'fatima_engineer',
-  'elena_child_trap',
-  'kira_smuggler',
-  'amina_kofi',
-  'nadia_tarek_couple',
-  'sister_catherine',
-  'priya_captain',
-  'darya_pavel_belarus',
-  'ayesha_nurse',
-  'yuna_courier',
-  'ingrid_lineman',
-  'layla_omar',
-  'zuri_singer',
-  'dr_okonkwo',
-]);
-
 type TourStep = null | 1 | 2 | 3 | 4;
 
 interface TourPrompt {
@@ -79,22 +63,33 @@ interface TourPrompt {
 
 const TOUR_PROMPTS: Record<Exclude<TourStep, null>, TourPrompt> = {
   1: {
-    badge: 'STEP 1/4 • WATCH THE SIGNS',
-    body: 'Fuel burns each stop & you only have 5 seats. Chidi looks rattled with a wrapped hand. Tap BIO-SCAN to check for infection.',
+    badge: 'STEP 1/4',
+    body: 'Sweating & bandaged wrist. Tap SCAN to check infection.',
   },
   2: {
-    badge: 'STEP 2/4 • LEAVE THE INFECTED',
-    body: 'Bite confirmed! Boarding an infected rider causes a cabin outbreak (-Hull & kills a passenger). Tap FULL THROTTLE now.',
+    badge: 'STEP 2/4',
+    body: 'Bite confirmed! Tap LEAVE so they do not infect the cabin.',
   },
   3: {
-    badge: 'STEP 3/4 • FAMILIES & CARGO',
-    body: 'Darya & Pavel (from Belarus) need 2 seats together. Their bio clues look clean, plus she hauls a heavy diesel flask. Tap CHECK BAG.',
+    badge: 'STEP 3/4',
+    body: 'Clean pair needing 2 seats. Tap INSPECT to check their bag.',
   },
   4: {
-    badge: 'STEP 4/4 • BOARD & SALVAGE',
-    body: 'Cargo scan found emergency fuel (+15% Fuel)! Note: Check Bag never detects bites. Tap BOARD CABIN to rescue both.',
+    badge: 'STEP 4/4',
+    body: 'Spare fuel found (+15% Fuel)! Tap BOARD to rescue both passengers.',
   },
 };
+
+function CrosshairTicks() {
+  return (
+    <span className="spotlight-crosshair" aria-hidden="true">
+      <i className="spotlight-ch-n" />
+      <i className="spotlight-ch-s" />
+      <i className="spotlight-ch-w" />
+      <i className="spotlight-ch-e" />
+    </span>
+  );
+}
 
 function getTodayUtcId(): string {
   return new Date().toISOString().slice(0, 10);
@@ -130,12 +125,15 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
   const [tourStep, setTourStep] = useState<TourStep>(null);
   const [tourSeen, setTourSeen] = useState<boolean>(() => readTourSeen());
+  const [showDroneIntro, setShowDroneIntro] = useState<boolean>(() => !readTourSeen());
+  const [archiveOpen, setArchiveOpen] = useState<boolean>(false);
   const [dailySummary, setDailySummary] = useState<DailySummaryResponse | null>(null);
   const [awardedFlair, setAwardedFlair] = useState<string | null>(null);
   const [commentStatus, setCommentStatus] = useState<'idle' | 'posting' | 'posted' | 'error'>('idle');
 
-  const lastWholeSecRef = useRef<number>(5);
-  const lastTickAtRef = useRef<number>(0);
+  const lastWholeSecRef = useRef<number>(6);
+  const phaseDeadlineRef = useRef<number>(0);
+  const decisionLockRef = useRef<boolean>(false);
   const runStateRef = useRef<RunState>(runState);
   const scannedModeRef = useRef<ScanMode | null>(scannedMode);
   const decisionsRef = useRef<StopChoiceRecord[]>([]);
@@ -221,6 +219,9 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const currentStop = getCurrentStop(runState);
 
   const startStationApproach = useCallback((targetState: RunState) => {
+    const approachSec = targetState.route.modifier.approachSeconds;
+    decisionLockRef.current = false;
+    phaseDeadlineRef.current = performance.now() + approachSec * 1000;
     setScannedMode(null);
     setScanResult(null);
     setBanner(null);
@@ -228,8 +229,8 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       setTourStep(targetState.stopIndex === 0 ? 1 : 3);
     }
     setRunState({ ...targetState, status: 'APPROACH' });
-    setTimeLeft(targetState.route.modifier.approachSeconds);
-    lastWholeSecRef.current = Math.ceil(targetState.route.modifier.approachSeconds);
+    setTimeLeft(approachSec);
+    lastWholeSecRef.current = Math.ceil(approachSec);
     setBeat('APPROACH');
     soundEngine.brake();
   }, []);
@@ -294,7 +295,8 @@ export function GameCab({ initialRouteId }: GameCabProps) {
 
   const handleDecision = useCallback(
     (choice: DecisionChoice) => {
-      if (beat !== 'APPROACH' && beat !== 'LOCK') return;
+      if ((beat !== 'APPROACH' && beat !== 'LOCK') || decisionLockRef.current) return;
+      decisionLockRef.current = true;
 
       if (choice === 'BOARD') {
         soundEngine.boardDoor();
@@ -342,7 +344,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       );
 
       if (resolved.triggerShake) {
-        const femaleVoice = activeStop ? FEMALE_ARCHETYPE_IDS.has(activeStop.archetypeId) : false;
+        const femaleVoice = activeStop?.gender === 'female';
         soundEngine.outbreak(femaleVoice);
         setShaking(true);
         window.setTimeout(() => setShaking(false), 380);
@@ -413,45 +415,47 @@ export function GameCab({ initialRouteId }: GameCabProps) {
     [beat, markTourSeen, startStationApproach],
   );
 
-  // 2-Beat Clock Loop (elapsed-time accurate to prevent background-tab timer throttling; paused during Tour)
+  // 2-Beat rAF Clock Loop anchored to wall-clock phaseDeadlineRef (StrictMode-safe; paused during Tutorial)
   useEffect(() => {
     if ((beat !== 'APPROACH' && beat !== 'LOCK') || tourStep !== null) return;
 
-    lastTickAtRef.current = performance.now();
-    const interval = window.setInterval(() => {
-      const now = performance.now();
-      const elapsedSec = Math.max(0.01, (now - lastTickAtRef.current) / 1000);
-      lastTickAtRef.current = now;
+    let rafId = 0;
 
-      setTimeLeft((prev) => {
-        const next = prev - elapsedSec;
-        if (beat === 'APPROACH' && next <= 0) {
+    const tick = (now: number) => {
+      const remSec = Math.max(0, (phaseDeadlineRef.current - now) / 1000);
+
+      if (beat === 'APPROACH') {
+        if (remSec <= 0) {
           const lockDuration = runStateRef.current.route.modifier.lockSeconds;
           soundEngine.phaseAlert();
+          phaseDeadlineRef.current = now + lockDuration * 1000;
           lastWholeSecRef.current = Math.ceil(lockDuration);
+          setTimeLeft(lockDuration);
           setBeat('LOCK');
           setRunState((s) => ({ ...s, status: 'LOCK' }));
-          return lockDuration;
+          return;
         }
+        setTimeLeft(remSec);
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
-        if (beat === 'LOCK') {
-          const ceilSec = Math.ceil(next);
-          if (ceilSec < lastWholeSecRef.current && ceilSec > 0) {
-            lastWholeSecRef.current = ceilSec;
-            soundEngine.tick(ceilSec <= 2);
-          }
-          if (next <= 0) {
-            window.clearInterval(interval);
-            handleDecision('TIMEOUT');
-            return 0;
-          }
-        }
+      const ceilSec = Math.ceil(remSec);
+      if (ceilSec < lastWholeSecRef.current && ceilSec > 0) {
+        lastWholeSecRef.current = ceilSec;
+        soundEngine.tick(ceilSec <= 2);
+      }
+      if (remSec <= 0) {
+        setTimeLeft(0);
+        handleDecision('TIMEOUT');
+        return;
+      }
+      setTimeLeft(remSec);
+      rafId = requestAnimationFrame(tick);
+    };
 
-        return next;
-      });
-    }, 50);
-
-    return () => window.clearInterval(interval);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [beat, handleDecision, tourStep]);
 
   const handleScan = (mode: ScanMode) => {
@@ -475,7 +479,6 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       void telemetry
         .interaction({ action: 'scan', actionDetails: mode.toLowerCase() })
         .catch(() => {});
-      setTimeLeft((t) => Math.max(0.8, t - 1.0));
     }
   };
 
@@ -498,7 +501,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       }
     }
     while (cells.length < runState.maxSeats) {
-      cells.push({ label: 'OPEN', filled: false, family: false });
+      cells.push({ label: '', filled: false, family: false });
     }
     return cells.slice(0, runState.maxSeats);
   }, [runState.passengers, runState.maxSeats]);
@@ -638,6 +641,8 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           shaking ? 'animate-comic-shake' : ''
         }`}
       >
+        {showDroneIntro && <DroneIntroCanvas onComplete={() => setShowDroneIntro(false)} />}
+
         {/* TOP HUD */}
         <header className="flex flex-col gap-1.5 border-b-4 border-[#0b0b10] bg-[#0b0b10] px-2.5 py-2 text-white">
           <div className="grid grid-cols-4 gap-1.5">
@@ -706,16 +711,14 @@ export function GameCab({ initialRouteId }: GameCabProps) {
                       ? cell.family
                         ? 'animate-stat-pop border-black bg-amber-400 text-[#0b0b10]'
                         : 'animate-stat-pop border-black bg-emerald-500 text-[#0b0b10]'
-                      : 'border-[#30374c] bg-[#141720] text-slate-500'
+                      : 'border-dashed border-[#30374c] bg-[#141720] text-slate-500'
                   }`}
                 >
-                  {cell.filled ? (
+                  {cell.filled && (
                     <>
                       <SeatPersonIcon className="h-2.5 w-2.5" />
                       <span>{cell.label}</span>
                     </>
-                  ) : (
-                    <span>OPEN</span>
                   )}
                 </div>
               ))}
@@ -744,7 +747,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           />
 
           <div className="comic-shadow-sm absolute top-2 left-2 border-2 border-[#0b0b10] bg-amber-400 px-2 py-0.5 text-[10px] font-black tracking-wide text-[#0b0b10] uppercase">
-            {isTourRoute ? 'TRAINING RUN' : `ROUTE #${route.routeNumber}`}
+            {isTourRoute ? 'TUTORIAL' : `ROUTE #${route.routeNumber}`}
           </div>
           <div className="comic-shadow-sm absolute top-2 right-2 flex items-center gap-1 border-2 border-[#0b0b10] bg-cyan-400 px-2 py-0.5 text-[10px] font-black text-[#0b0b10]">
             <ScanBoltIcon className="h-3.5 w-3.5" />
@@ -778,7 +781,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         {/* 2-BEAT FUSE BAR */}
         <div className="relative h-6 shrink-0 border-b-4 border-[#0b0b10] bg-[#0b0b10]">
           <div
-            className={`h-full transition-[width] duration-75 linear ${
+            className={`h-full ${
               tourActive ? 'bg-cyan-700' : beat === 'LOCK' ? 'bg-rose-600' : 'bg-amber-500'
             }`}
             style={{ width: canAct && !tourActive ? `${clockPct}%` : '100%' }}
@@ -786,11 +789,11 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           <div className="absolute inset-0 flex items-center justify-between px-2.5 text-[11px] font-black tracking-wider text-white drop-shadow-[1px_1px_0_#000]">
             <span>
               {tourActive
-                ? 'TOUR PAUSED • FOLLOW PROMPT'
+                ? 'TUTORIAL'
                 : beat === 'APPROACH'
-                  ? 'BEAT 1: OBSERVE'
+                  ? 'OBSERVE'
                   : beat === 'LOCK'
-                    ? 'BEAT 2: HORDE CLOSING!'
+                    ? 'DECIDE NOW!'
                     : route.modifier.name}
             </span>
             <span>{tourActive ? 'PAUSED' : canAct ? `${Math.max(0, timeLeft).toFixed(1)}s` : '--'}</span>
@@ -800,20 +803,20 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         {/* NEWSPRINT DOSSIER CARD */}
         <div className="bg-newsprint comic-scroll flex flex-1 flex-col gap-2 overflow-y-auto px-3 py-2.5">
           {tourPrompt && canAct && (
-            <div className="comic-shadow-sm border-2 border-[#0b0b10] bg-amber-300 px-2.5 py-2 text-[#0b0b10]">
-              <div className="mb-0.5 flex items-center justify-between gap-2">
-                <span className="bg-[#0b0b10] px-1.5 py-0.5 text-[9.5px] font-black tracking-wider text-amber-300 uppercase">
+            <div className="comic-shadow-sm flex items-center justify-between gap-2 border-2 border-[#0b0b10] bg-amber-300 px-2.5 py-2 text-[#0b0b10]">
+              <div className="min-w-0 flex-1">
+                <span className="inline-block bg-[#0b0b10] px-1.5 py-0.5 text-[9.5px] font-black tracking-wider text-amber-300 uppercase">
                   {tourPrompt.badge}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleSkipTour}
-                  className="border border-[#0b0b10] bg-[#f3ede0] px-1.5 py-0.5 text-[9.5px] font-black uppercase hover:bg-white"
-                >
-                  Skip Tour
-                </button>
+                <p className="mt-0.5 text-[11.5px] leading-snug font-extrabold">{tourPrompt.body}</p>
               </div>
-              <p className="text-[11.5px] leading-snug font-bold">{tourPrompt.body}</p>
+              <button
+                type="button"
+                onClick={handleSkipTour}
+                className="shrink-0 border-2 border-[#0b0b10] bg-[#f3ede0] px-2 py-1 text-[9.5px] font-black uppercase hover:bg-white"
+              >
+                Skip
+              </button>
             </div>
           )}
           {currentStop && canAct ? (
@@ -874,27 +877,37 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               disabled={!canBioScan}
               onClick={() => handleScan('BIO')}
-              className={`comic-shadow-sm flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-sm relative flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[11px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 ${
                 tourStep === 1
-                  ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
-                  : 'bg-slate-800 text-sky-100'
+                  ? 'spotlight-target bg-[#163344] text-[#fef08a]'
+                  : tourActive
+                    ? 'pointer-events-none bg-slate-800 text-sky-100 opacity-25 shadow-none'
+                    : 'bg-slate-800 text-sky-100 disabled:opacity-35 disabled:shadow-none'
               }`}
             >
-              <BioPulseIcon className="h-3.5 w-3.5 text-cyan-300" />
-              <span>Bio (-1s)</span>
+              <span className="relative z-[2] flex items-center gap-1.5">
+                <BioPulseIcon className="h-3.5 w-3.5 text-cyan-300" />
+                <span>SCAN</span>
+              </span>
+              {tourStep === 1 && <CrosshairTicks />}
             </button>
             <button
               type="button"
               disabled={!canCargoScan}
               onClick={() => handleScan('CARGO')}
-              className={`comic-shadow-sm flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-sm relative flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[11px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 ${
                 tourStep === 3
-                  ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
-                  : 'bg-slate-800 text-sky-100'
+                  ? 'spotlight-target bg-[#163344] text-[#fef08a]'
+                  : tourActive
+                    ? 'pointer-events-none bg-slate-800 text-sky-100 opacity-25 shadow-none'
+                    : 'bg-slate-800 text-sky-100 disabled:opacity-35 disabled:shadow-none'
               }`}
             >
-              <BagIcon className="h-3.5 w-3.5 text-amber-300" />
-              <span>Bag (-1s)</span>
+              <span className="relative z-[2] flex items-center gap-1.5">
+                <BagIcon className="h-3.5 w-3.5 text-amber-300" />
+                <span>INSPECT</span>
+              </span>
+              {tourStep === 3 && <CrosshairTicks />}
             </button>
           </div>
 
@@ -903,38 +916,48 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               disabled={!canLeave}
               onClick={() => handleDecision('LEAVE')}
-              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-rose-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
-                tourStep === 2 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
+              className={`comic-shadow-md relative flex flex-col items-center border-[3px] bg-rose-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 ${
+                tourStep === 2
+                  ? 'spotlight-target border-amber-300'
+                  : tourActive
+                    ? 'pointer-events-none border-[#0b0b10] opacity-25 shadow-none'
+                    : 'border-[#0b0b10] disabled:opacity-35 disabled:shadow-none'
               }`}
             >
-              <span className="font-comic-display flex items-center gap-1.5 text-base tracking-wider">
+              <span className="font-comic-display relative z-[2] flex items-center gap-1.5 text-base tracking-wider">
                 <ThrottleIcon className="h-4 w-4" />
-                <span>FULL THROTTLE</span>
+                <span>LEAVE</span>
               </span>
-              <span className="text-[9.5px] font-bold opacity-90">Leave</span>
+              <span className="relative z-[2] text-[9.5px] font-bold opacity-90">Skip Stop</span>
+              {tourStep === 2 && <CrosshairTicks />}
             </button>
             <button
               type="button"
               disabled={!canBoard}
               onClick={() => handleDecision('BOARD')}
-              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-emerald-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
-                tourStep === 4 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
+              className={`comic-shadow-md relative flex flex-col items-center border-[3px] bg-emerald-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 ${
+                tourStep === 4
+                  ? 'spotlight-target border-amber-300'
+                  : tourActive
+                    ? 'pointer-events-none border-[#0b0b10] opacity-25 shadow-none'
+                    : 'border-[#0b0b10] disabled:opacity-35 disabled:shadow-none'
               }`}
             >
-              <span className="font-comic-display flex items-center gap-1.5 text-base tracking-wider">
+              <span className="font-comic-display relative z-[2] flex items-center gap-1.5 text-base tracking-wider">
                 <DoorBoardIcon className="h-4 w-4" />
-                <span>BOARD CABIN</span>
+                <span>BOARD</span>
               </span>
-              <span className="flex items-center gap-1 text-[9.5px] font-bold opacity-90">
+              <span className="relative z-[2] flex items-center gap-1 text-[9.5px] font-bold opacity-90">
                 <SeatPersonIcon count={currentStop?.seatsRequired === 2 ? 2 : 1} className="h-3 w-3" />
                 <span>
                   {currentStop && !canBoardStop(runState, currentStop)
                     ? `Need ${currentStop.seatsRequired}`
                     : currentStop?.seatsRequired === 2
-                      ? 'Take Both'
-                      : 'Open'}
+                      ? '2 Seats'
+                      : '1 Seat'}
                 </span>
               </span>
+              {tourStep === 4 && <CrosshairTicks />}
             </button>
           </div>
         </div>
@@ -981,77 +1004,107 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         )}
 
         {/* START MODAL */}
-        {runState.status === 'READY' && beat === 'IDLE' && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#0b0b10]/95 p-5 text-center text-white">
+        {runState.status === 'READY' && beat === 'IDLE' && !showDroneIntro && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#0b0b10]/94 p-5 text-center text-white">
             <div className="-skew-x-6 border-2 border-black bg-amber-400 px-3 py-0.5 text-[10.5px] font-black tracking-wider text-[#0b0b10]">
-              ROUTE #{route.routeNumber} • {route.modifier.name}
+              ROUTE #{route.routeNumber}
             </div>
             <h1 className="font-comic-display text-4xl leading-none tracking-wider text-[#f3ede0] drop-shadow-[4px_4px_0_#e11d48]">
               DILEMMA
               <br />
               EXPRESS
             </h1>
-            <p className="max-w-[300px] text-xs leading-relaxed text-slate-300">
-              {route.modifier.description}
-              <br />
-              Watch their eyes, manage <strong>5 seats</strong> & <strong>Fuel</strong>, and spend scans wisely.
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="border border-slate-600 bg-[#171a24] px-2.5 py-1 text-[11px] font-extrabold text-slate-200">
+                ⚡ {route.modifier.startingScans} Scans
+              </span>
+              <span className="border border-slate-600 bg-[#171a24] px-2.5 py-1 text-[11px] font-extrabold text-slate-200">
+                🪑 5 Seats
+              </span>
+              <span className="border border-slate-600 bg-[#171a24] px-2.5 py-1 text-[11px] font-extrabold text-slate-200">
+                ⛽ 60% Fuel
+              </span>
+            </div>
             <button
               type="button"
+              disabled={!tourSeen}
               onClick={handleStartRun}
-              className="comic-shadow-md font-comic-display border-[3px] border-white bg-rose-600 px-7 py-2.5 text-lg tracking-wider text-white uppercase active:translate-x-0.5 active:translate-y-0.5"
+              className={`comic-shadow-md font-comic-display border-[3px] border-white bg-rose-600 px-8 py-2.5 text-lg tracking-wider text-white uppercase active:translate-x-0.5 active:translate-y-0.5 ${
+                !tourSeen ? 'pointer-events-none opacity-25 shadow-none' : ''
+              }`}
             >
-              PULL THE LEVER
+              START RUN
             </button>
-            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={handleStartTour}
+              className={`relative border-2 px-5 py-2 text-[11px] font-black tracking-wider uppercase ${
+                !tourSeen
+                  ? 'spotlight-target border-amber-300 bg-[#143642] text-[#fef08a]'
+                  : 'border-cyan-400 bg-slate-800 text-cyan-200 hover:border-amber-400'
+              }`}
+            >
+              <span className="relative z-[2]">TUTORIAL</span>
+              {!tourSeen && <CrosshairTicks />}
+            </button>
+            {!tourSeen && (
               <button
                 type="button"
-                onClick={handleStartTour}
-                className="flex items-center gap-1.5 border border-cyan-400 bg-slate-800 px-2.5 py-1 text-[10px] font-black text-cyan-200 uppercase hover:border-amber-400"
+                onClick={markTourSeen}
+                className="text-[11px] font-extrabold text-slate-400 underline hover:text-slate-200"
               >
-                <span>30s Training Run</span>
-                {!tourSeen && (
-                  <span className="bg-amber-400 px-1 py-0.2 text-[8.5px] font-black text-[#0b0b10]">
-                    NEW
-                  </span>
-                )}
+                Skip tutorial →
               </button>
-              <button
-                type="button"
-                onClick={handlePracticeShuffle}
-                className="border border-slate-600 bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:border-amber-400"
-              >
-                New Practice Seed
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectArchiveDate(1)}
-                className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
-              >
-                Yesterday
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectArchiveDate(2)}
-                className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
-              >
-                2 Days Ago
-              </button>
-              {routeId !== getTodayUtcId() && (
+            )}
+            <button
+              type="button"
+              disabled={!tourSeen}
+              onClick={() => setArchiveOpen((v) => !v)}
+              className={`text-[11px] font-extrabold text-slate-400 underline hover:text-slate-200 ${
+                !tourSeen ? 'pointer-events-none opacity-25' : ''
+              }`}
+            >
+              Practice &amp; Past Routes {archiveOpen ? '▴' : '▾'}
+            </button>
+            {archiveOpen && tourSeen && (
+              <div className="flex flex-wrap justify-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleResetDaily}
-                  className="border border-slate-600 bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-amber-300 hover:border-amber-400"
+                  onClick={handlePracticeShuffle}
+                  className="border border-slate-600 bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:border-amber-400"
                 >
-                  Back to Today’s Daily
+                  Random Run
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectArchiveDate(1)}
+                  className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
+                >
+                  Yesterday
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectArchiveDate(2)}
+                  className="border border-slate-600 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-300 hover:border-amber-400"
+                >
+                  2 Days Ago
+                </button>
+                {routeId !== getTodayUtcId() && (
+                  <button
+                    type="button"
+                    onClick={handleResetDaily}
+                    className="border border-slate-600 bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-amber-300 hover:border-amber-400"
+                  >
+                    Today&apos;s Daily
+                  </button>
+                )}
+              </div>
+            )}
             {dailySummary && (dailySummary.totalRuns > 0 || dailySummary.streak > 0) && (
               <div className="text-[10px] font-bold tracking-wide text-amber-300/90">
                 {dailySummary.totalRuns > 0
-                  ? `${dailySummary.survivalRate}% Subreddit Survival (${dailySummary.totalRuns} runs)`
-                  : 'First run of the day'}
+                  ? `${dailySummary.survivalRate}% Survival (${dailySummary.totalRuns} runs)`
+                  : 'First run today'}
                 {dailySummary.streak > 0 ? ` • ${dailySummary.streak}d Streak` : ''}
               </div>
             )}
@@ -1064,7 +1117,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               <div className="-skew-x-6 border-2 border-black bg-amber-400 px-3 py-0.5 text-[10px] font-black tracking-wider text-[#0b0b10]">
                 {isTourRoute
-                  ? `TRAINING COMPLETE • SCORE ${summary.finalScore}`
+                  ? `TUTORIAL COMPLETE • SCORE ${summary.finalScore}`
                   : `TIER ${summary.tier} • SCORE ${summary.finalScore}`}
               </div>
               {!isTourRoute && dailySummary && dailySummary.streak > 0 && (
@@ -1173,7 +1226,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
                     onClick={handleStartRun}
                     className="border-2 border-slate-500 bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200 uppercase"
                   >
-                    REPLAY TRAINING
+                    REPLAY TUTORIAL
                   </button>
                 </>
               ) : (

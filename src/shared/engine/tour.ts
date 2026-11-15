@@ -1,4 +1,6 @@
 import { CHARACTER_ARCHETYPES } from './archetypes.ts';
+import { rollPortraitVisuals } from './castPool.ts';
+import { createRng } from './prng.ts';
 import type { DailyRoute, ResolvedStop } from './types.ts';
 
 function pickVariantStop(
@@ -14,16 +16,24 @@ function pickVariantStop(
   if (!variant) {
     throw new Error(`Missing tour variant for: ${archetypeId}`);
   }
+  const visuals = rollPortraitVisuals(
+    archetype.visuals,
+    archetype.gender,
+    createRng(`TOUR::${archetype.id}::${stopNumber}`),
+    archetype.visuals.region,
+    archetype.visuals.nationalityLabel,
+  );
   return {
     stopNumber,
     archetypeId: archetype.id,
     name: archetype.name,
+    gender: archetype.gender,
     role: archetype.role,
     seatCode: archetype.seatCode,
     seatsRequired: archetype.seatsRequired,
-    nationalityLabel: archetype.visuals.nationalityLabel,
+    nationalityLabel: visuals.nationalityLabel,
     plea: variant.pleaOverride ?? archetype.plea,
-    visuals: archetype.visuals,
+    visuals,
     truth: variant,
   };
 }
@@ -35,10 +45,10 @@ export function createTourRoute(): DailyRoute {
     modifier: {
       id: 'training',
       name: 'TRAINING RUN',
-      description: 'Clock paused. Learn Bio-Scan, Check Bag, Fuel & 2-Seat Families.',
+      description: 'Clock paused. Learn Scan, Inspect, Fuel & 2-Seat Families.',
       fuelDrainPerStop: 15,
-      approachSeconds: 4.0,
-      lockSeconds: 4.5,
+      approachSeconds: 6.5,
+      lockSeconds: 5.5,
       startingScans: 2,
     },
     stops: [

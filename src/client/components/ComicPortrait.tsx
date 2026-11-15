@@ -1,4 +1,14 @@
-import type { EyeShape, Headwear, OutfitStyle, PortraitVisuals, PropType, SkinTone, VisualTell } from '../../shared/engine/types.ts';
+import type {
+  EyeShape,
+  HairColor,
+  HairStyle,
+  Headwear,
+  OutfitStyle,
+  PortraitVisuals,
+  PropType,
+  SkinTone,
+  VisualTell,
+} from '../../shared/engine/types.ts';
 
 interface ComicPortraitProps {
   visuals: PortraitVisuals;
@@ -16,6 +26,14 @@ const SKIN_HEX: Record<SkinTone, string> = {
   ochre: '#c9976b',
   tan: '#d7a982',
   fair: '#eac4a8',
+};
+
+const HAIR_HEX: Record<HairColor, string> = {
+  black: '#111827',
+  dark_brown: '#3b2416',
+  chestnut: '#6b3e24',
+  auburn: '#8a3324',
+  silver: '#cbd5e1',
 };
 
 const OUTFIT_HEX: Record<OutfitStyle, string> = {
@@ -211,6 +229,103 @@ function renderProp(prop: PropType, highlighted: boolean): React.ReactNode {
   }
 }
 
+function renderHairBack(style: HairStyle, color: string): React.ReactNode {
+  switch (style) {
+    case 'short_afro':
+      return <circle cx="60" cy="40" r="24" fill={color} stroke="#0b0b10" strokeWidth="3.5" />;
+    case 'braids':
+      return (
+        <g>
+          <path
+            d="M36 42 Q36 18 60 18 Q84 18 84 42 L85 78 L75 78 L75 44 L45 44 L45 78 L35 78 Z"
+            fill={color}
+            stroke="#0b0b10"
+            strokeWidth="3.2"
+          />
+          <path d="M40 52 V76 M80 52 V76" stroke="#0b0b10" strokeWidth="1.6" strokeDasharray="3 3" />
+        </g>
+      );
+    case 'bob':
+      return (
+        <path
+          d="M37 44 Q37 20 60 20 Q83 20 83 44 L86 64 L34 64 Z"
+          fill={color}
+          stroke="#0b0b10"
+          strokeWidth="3.2"
+        />
+      );
+    case 'long_waves':
+      return (
+        <path
+          d="M35 44 Q36 18 60 18 Q84 18 85 44 L88 82 Q76 80 74 72 L46 72 Q44 80 32 82 Z"
+          fill={color}
+          stroke="#0b0b10"
+          strokeWidth="3.2"
+        />
+      );
+    case 'afro_puff':
+      return (
+        <g>
+          <circle cx="44" cy="24" r="10" fill={color} stroke="#0b0b10" strokeWidth="3" />
+          <circle cx="76" cy="24" r="10" fill={color} stroke="#0b0b10" strokeWidth="3" />
+        </g>
+      );
+    case 'bun':
+      return <circle cx="60" cy="20" r="10" fill={color} stroke="#0b0b10" strokeWidth="3" />;
+    default:
+      return null;
+  }
+}
+
+function renderHairFront(style: HairStyle, color: string): React.ReactNode {
+  switch (style) {
+    case 'fade':
+      return (
+        <path
+          d="M41 39 Q43 23 60 23 Q77 23 79 39 Q71 31 60 32 Q49 31 41 39 Z"
+          fill={color}
+          stroke="#0b0b10"
+          strokeWidth="2.6"
+        />
+      );
+    case 'buzz':
+      return (
+        <path
+          d="M41 38 Q46 25 60 25 Q74 25 79 38 Q68 33 60 33 Q52 33 41 38 Z"
+          fill={color}
+          opacity="0.88"
+        />
+      );
+    case 'short_waves':
+      return (
+        <path
+          d="M40 40 Q42 22 60 22 Q78 22 80 40 Q70 30 61 34 Q51 29 40 40 Z"
+          fill={color}
+          stroke="#0b0b10"
+          strokeWidth="2.6"
+        />
+      );
+    case 'short_afro':
+      return <path d="M40 37 Q50 28 60 29 Q70 28 80 37 Q70 24 60 24 Q50 24 40 37 Z" fill={color} />;
+    case 'braids':
+    case 'bob':
+    case 'long_waves':
+    case 'afro_puff':
+    case 'bun':
+      return (
+        <path
+          d="M40 39 Q46 24 60 24 Q74 24 80 39 Q70 31 60 33 Q50 31 40 39 Z"
+          fill={color}
+          stroke="#0b0b10"
+          strokeWidth="2.4"
+        />
+      );
+    case 'none':
+    default:
+      return null;
+  }
+}
+
 export function ComicPortrait({
   visuals,
   tell,
@@ -220,7 +335,19 @@ export function ComicPortrait({
 }: ComicPortraitProps) {
   const skin = bioRevealed && isInfected ? '#84cc16' : SKIN_HEX[visuals.skinTone];
   const coat = OUTFIT_HEX[visuals.outfit];
+  const hairColor = HAIR_HEX[visuals.hairColor ?? 'black'];
+  const hairStyle = visuals.hairStyle ?? 'none';
+  const hasFullCover =
+    visuals.headwear === 'hijab' || visuals.headwear === 'veil' || visuals.headwear === 'turban';
+  const hasCapOrBeanie = visuals.headwear === 'cap' || visuals.headwear === 'beanie';
   const shiftX = visuals.companion ? -16 : 0;
+
+  const compHairColor = HAIR_HEX[visuals.companion?.hairColor ?? visuals.hairColor ?? 'black'];
+  const compHairStyle = visuals.companion?.hairStyle ?? 'none';
+  const compFullCover =
+    visuals.companion?.headwear === 'hijab' ||
+    visuals.companion?.headwear === 'veil' ||
+    visuals.companion?.headwear === 'turban';
 
   return (
     <svg
@@ -234,19 +361,28 @@ export function ComicPortrait({
           {visuals.companion.headwear === 'hijab' && (
             <path d="M36 56 Q36 22 60 22 Q84 22 84 56 L86 78 L34 78 Z" fill="#334155" stroke="#0b0b10" strokeWidth="3.5" />
           )}
+          {!compFullCover && renderHairBack(compHairStyle, compHairColor)}
           <path d="M26 138 L36 74 Q60 66 84 74 L94 138 Z" fill="#475569" stroke="#0b0b10" strokeWidth="4" />
           <circle cx="60" cy="46" r="19" fill={SKIN_HEX[visuals.companion.skinTone]} stroke="#0b0b10" strokeWidth="4" />
+          {!compFullCover && visuals.companion.headwear !== 'beanie' && visuals.companion.headwear !== 'cap' && renderHairFront(compHairStyle, compHairColor)}
           {renderEyes(visuals.companion.eyeShape, Boolean(tell.dilatedEyes && bioRevealed))}
           {visuals.companion.headwear === 'beanie' && (
             <path d="M40 38 Q60 19 80 38 L80 43 L40 43 Z" fill="#f59e0b" stroke="#0b0b10" strokeWidth="3" />
+          )}
+          {visuals.companion.headwear === 'cap' && (
+            <>
+              <path d="M40 38 Q60 20 80 38 Z" fill="#1e293b" stroke="#0b0b10" strokeWidth="3" />
+              <path d="M39 38 L86 40 L80 43 L39 41 Z" fill="#0f172a" stroke="#0b0b10" strokeWidth="2.5" />
+            </>
           )}
         </g>
       )}
 
       {/* Primary Passenger */}
       <g transform={`translate(${shiftX + 10}, 2)`}>
-        {/* Back headwear (Hijab / Veil) */}
+        {/* Back headwear (Hijab / Veil) or Back Hair */}
         {(visuals.headwear === 'hijab' || visuals.headwear === 'veil') && renderHeadwear(visuals.headwear)}
+        {!hasFullCover && renderHairBack(hairStyle, hairColor)}
 
         {/* Body */}
         <path
@@ -267,14 +403,17 @@ export function ComicPortrait({
         <circle cx="60" cy="46" r="20" fill={skin} stroke="#0b0b10" strokeWidth="4" />
         <path d="M60 26 A20 20 0 0 1 60 66 Z" fill="rgba(11,11,16,0.16)" />
 
+        {/* Front Hairline */}
+        {!hasFullCover && !hasCapOrBeanie && renderHairFront(hairStyle, hairColor)}
+
         {/* Age Lines */}
         {visuals.ageGroup === 'elder' && (
           <path d="M48 53 L51 56 M72 53 L69 56" stroke="#0b0b10" strokeWidth="1.8" />
         )}
 
-        {/* Facial Hair */}
+        {/* Facial Hair (Adult males only) */}
         {visuals.facialHair && (
-          <path d="M44 52 Q60 68 76 52 L72 62 Q60 70 48 62 Z" fill="#18181b" opacity="0.88" />
+          <path d="M44 52 Q60 68 76 52 L72 62 Q60 70 48 62 Z" fill={hairColor} opacity="0.92" />
         )}
 
         {/* Eyes & Mouth */}

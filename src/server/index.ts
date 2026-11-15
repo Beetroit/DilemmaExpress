@@ -342,7 +342,7 @@ async function createInteractivePost(subredditName: string) {
   const route = generateDailyRoute(routeId);
   return await reddit.submitCustomPost({
     subredditName,
-    title: `Dilemma Express — Daily Route #${route.routeNumber} (${route.modifier.name})`,
+    title: `Dilemma Express, Daily Route #${route.routeNumber} (${route.modifier.name})`,
   });
 }
 

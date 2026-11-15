@@ -299,14 +299,14 @@ export function advanceTransit(state: RunState): {
       if (hasArmed) {
         nextHumanity += 10;
         midEventBanner = {
-          title: `${ev.title} — REPELLED`,
+          title: `${ev.title}; REPELLED`,
           description: 'Armed guard blasted runners off the roof! (+10 Humanity, 0% Hull loss).',
           tone: 'good',
         };
       } else {
         nextHull = Math.max(0, nextHull - 20);
         midEventBanner = {
-          title: `${ev.title} — BREACH!`,
+          title: `${ev.title}; BREACH!`,
           description: 'No armed guard aboard! Horde battered the rear door (Hull -20%).',
           tone: 'danger',
         };
@@ -315,14 +315,14 @@ export function advanceTransit(state: RunState): {
       if (hasEngineer) {
         nextFuel = Math.min(100, nextFuel + 10);
         midEventBanner = {
-          title: `${ev.title} — SEALED`,
+          title: `${ev.title}; SEALED`,
           description: 'Engineer welded the split diesel valve mid-run (+10% Fuel saved).',
           tone: 'good',
         };
       } else if (hasThief && !hasArmed) {
         nextFuel = Math.max(0, nextFuel - 10);
         midEventBanner = {
-          title: `${ev.title} — SABOTAGE`,
+          title: `${ev.title}; SABOTAGE`,
           description: 'Unchecked thief siphoned reserve fuel during the leak (Fuel -10%).',
           tone: 'warn',
         };
@@ -338,14 +338,14 @@ export function advanceTransit(state: RunState): {
       if (hasEngineer || hasFuelCarrier) {
         nextFuel = Math.min(100, nextFuel + 5);
         midEventBanner = {
-          title: `${ev.title} — CLEARED`,
+          title: `${ev.title}; CLEARED`,
           description: 'Diesel pressure held steady over the frozen grade (+5% Fuel).',
           tone: 'good',
         };
       } else {
         nextFuel = Math.max(0, nextFuel - 6);
         midEventBanner = {
-          title: `${ev.title} — GRADE DRAG`,
+          title: `${ev.title}; GRADE DRAG`,
           description: 'Switchgear froze solid! Engine strained up the ridge (Fuel -6%).',
           tone: 'warn',
         };
@@ -355,7 +355,7 @@ export function advanceTransit(state: RunState): {
       if (hasThief && !hasArmed) {
         nextHumanity -= 15;
         midEventBanner = {
-          title: `${ev.title} — ROBBERY`,
+          title: `${ev.title}; ROBBERY`,
           description: 'Thief robbed fellow passengers in the dark (-15 Humanity).',
           tone: 'warn',
         };
@@ -364,7 +364,7 @@ export function advanceTransit(state: RunState): {
         if (hasMorale) {
           nextHumanity += 15;
           midEventBanner = {
-            title: `${ev.title} — STEADIED`,
+            title: `${ev.title}; STEADIED`,
             description: 'Calm voices kept the carriage united (+15 Humanity).',
             tone: 'good',
           };

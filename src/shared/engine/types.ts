@@ -10,6 +10,36 @@ export type TraitTag =
   | 'VIP_BATTERY'
   | 'INFECTED';
 
+export type Gender = 'male' | 'female';
+
+export type RegionGroup =
+  | 'african'
+  | 'middle_eastern'
+  | 'south_asian'
+  | 'east_asian'
+  | 'latam'
+  | 'european'
+  | 'indigenous';
+
+export type HairStyle =
+  | 'none'
+  | 'fade'
+  | 'buzz'
+  | 'short_waves'
+  | 'short_afro'
+  | 'braids'
+  | 'bob'
+  | 'afro_puff'
+  | 'bun'
+  | 'long_waves';
+
+export type HairColor =
+  | 'black'
+  | 'dark_brown'
+  | 'chestnut'
+  | 'silver'
+  | 'auburn';
+
 export type SkinTone =
   | 'espresso'
   | 'umber'
@@ -51,18 +81,24 @@ export type PropType =
   | 'none';
 
 export interface CompanionVisuals {
+  gender?: Gender;
   skinTone: SkinTone;
   eyeShape: EyeShape;
   ageGroup: 'child' | 'adult' | 'elder';
   headwear: Headwear;
+  hairStyle?: HairStyle;
+  hairColor?: HairColor;
   relationLabel: string;
 }
 
 export interface PortraitVisuals {
   nationalityLabel: string;
+  region?: RegionGroup;
   skinTone: SkinTone;
   eyeShape: EyeShape;
   headwear: Headwear;
+  hairStyle?: HairStyle;
+  hairColor?: HairColor;
   outfit: OutfitStyle;
   facialHair?: boolean;
   ageGroup: 'child' | 'adult' | 'elder';
@@ -114,6 +150,7 @@ export type PacingTier =
 export interface CharacterArchetype {
   id: string;
   name: string;
+  gender: Gender;
   role: string;
   seatCode: string;
   seatsRequired: 1 | 2;
@@ -127,6 +164,7 @@ export interface ResolvedStop {
   stopNumber: number;
   archetypeId: string;
   name: string;
+  gender: Gender;
   role: string;
   seatCode: string;
   seatsRequired: 1 | 2;
