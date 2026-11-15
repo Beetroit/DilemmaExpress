@@ -2,15 +2,21 @@ import { useEffect, useRef } from 'react';
 
 interface ExteriorViewportProps {
   cruising: boolean;
+  fxTone?: 'good' | 'warn' | 'danger' | 'cure' | null;
 }
 
-export function ExteriorViewport({ cruising }: ExteriorViewportProps) {
+export function ExteriorViewport({ cruising, fxTone = null }: ExteriorViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const cruisingRef = useRef<boolean>(cruising);
+  const fxToneRef = useRef<ExteriorViewportProps['fxTone']>(fxTone);
 
   useEffect(() => {
     cruisingRef.current = cruising;
   }, [cruising]);
+
+  useEffect(() => {
+    fxToneRef.current = fxTone;
+  }, [fxTone]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -29,8 +35,9 @@ export function ExteriorViewport({ cruising }: ExteriorViewportProps) {
     }));
 
     const draw = () => {
-      const targetSpeed = cruisingRef.current ? 10 : 0.28;
-      speed += (targetSpeed - speed) * 0.08;
+      const tone = fxToneRef.current;
+      const targetSpeed = cruisingRef.current ? (tone === 'warn' ? 16 : 10) : 0.28;
+      speed += (targetSpeed - speed) * 0.1;
       scrollX += speed;
 
       const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -93,6 +100,27 @@ export function ExteriorViewport({ cruising }: ExteriorViewportProps) {
         ctx.lineTo(drop.x - (2 + speed * 0.25), drop.y + drop.len);
       }
       ctx.stroke();
+
+      // Comic speed lines & outcome sparks during station transit/consequences
+      if (cruisingRef.current && speed > 5) {
+        ctx.strokeStyle =
+          tone === 'danger'
+            ? 'rgba(244, 63, 94, 0.45)'
+            : tone === 'good'
+              ? 'rgba(52, 211, 153, 0.35)'
+              : tone === 'cure'
+                ? 'rgba(56, 189, 248, 0.45)'
+                : 'rgba(251, 191, 36, 0.32)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let s = 0; s < 5; s++) {
+          const sy = 22 + ((s * 33 + Math.floor(scrollX * 0.3)) % 130);
+          const sx = 440 - ((scrollX * 3.2 + s * 95) % 520);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + 58 + speed * 2, sy);
+        }
+        ctx.stroke();
+      }
 
       animId = requestAnimationFrame(draw);
     };

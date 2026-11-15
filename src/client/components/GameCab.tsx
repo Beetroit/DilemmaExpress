@@ -22,6 +22,21 @@ import {
   type SubmitRunResponse,
 } from '../../shared/engine/index.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
+import {
+  BagIcon,
+  BioPulseIcon,
+  ClueEyeIcon,
+  ConsequenceVignette,
+  DoorBoardIcon,
+  FuelIcon,
+  HeartIcon,
+  HullIcon,
+  ScanBoltIcon,
+  SeatPersonIcon,
+  SpeakerIcon,
+  ThrottleIcon,
+  TrackIcon,
+} from './ComicIcons.tsx';
 import { ComicPortrait } from './ComicPortrait.tsx';
 import { ExteriorViewport } from './ExteriorViewport.tsx';
 
@@ -37,6 +52,23 @@ interface BannerState {
 
 const TOUR_ROUTE_ID = 'TRAINING-001';
 const TOUR_SEEN_KEY = 'dilemma_express_tour_seen';
+
+const FEMALE_ARCHETYPE_IDS = new Set<string>([
+  'fatima_engineer',
+  'elena_child_trap',
+  'kira_smuggler',
+  'amina_kofi',
+  'nadia_tarek_couple',
+  'sister_catherine',
+  'priya_captain',
+  'darya_pavel_belarus',
+  'ayesha_nurse',
+  'yuna_courier',
+  'ingrid_lineman',
+  'layla_omar',
+  'zuri_singer',
+  'dr_okonkwo',
+]);
 
 type TourStep = null | 1 | 2 | 3 | 4;
 
@@ -92,6 +124,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const [scannedMode, setScannedMode] = useState<ScanMode | null>(null);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [banner, setBanner] = useState<BannerState | null>(null);
+  const [exitAnim, setExitAnim] = useState<'board' | 'leave' | null>(null);
   const [shaking, setShaking] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const [copiedShare, setCopiedShare] = useState<boolean>(false);
@@ -127,7 +160,18 @@ export function GameCab({ initialRouteId }: GameCabProps) {
 
   useEffect(() => {
     void telemetry.appReady().catch(() => {});
+    return () => {
+      soundEngine.stopTrainLoop();
+    };
   }, []);
+
+  useEffect(() => {
+    if (beat === 'IDLE') {
+      soundEngine.stopTrainLoop();
+    } else {
+      soundEngine.duckTrainLoop(beat === 'BANNER');
+    }
+  }, [beat]);
 
   // Try fetching canonical server route + daily summary when running inside Devvit Web; fall back silently to local deterministic generator
   useEffect(() => {
@@ -193,6 +237,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const handleStartRun = () => {
     soundEngine.init();
     soundEngine.horn();
+    soundEngine.startTrainLoop();
     const fresh = createRunState(route);
     decisionsRef.current = [];
     submittedRunRef.current = false;
@@ -209,6 +254,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
   const handleStartTour = () => {
     soundEngine.init();
     soundEngine.horn();
+    soundEngine.startTrainLoop();
     const tourRoute = createTourRoute();
     decisionsRef.current = [];
     submittedRunRef.current = false;
@@ -224,6 +270,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
 
   const handleSkipTour = () => {
     markTourSeen();
+    soundEngine.stopTrainLoop();
     setTourStep(null);
     setBanner(null);
     setRouteId(getTodayUtcId());
@@ -252,7 +299,7 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       if (choice === 'BOARD') {
         soundEngine.boardDoor();
       } else {
-        soundEngine.horn();
+        soundEngine.windWhoosh();
       }
 
       const activeStop = getCurrentStop(runStateRef.current);
@@ -295,12 +342,20 @@ export function GameCab({ initialRouteId }: GameCabProps) {
       );
 
       if (resolved.triggerShake) {
-        soundEngine.outbreak();
+        const femaleVoice = activeStop ? FEMALE_ARCHETYPE_IDS.has(activeStop.archetypeId) : false;
+        soundEngine.outbreak(femaleVoice);
         setShaking(true);
         window.setTimeout(() => setShaking(false), 380);
+      } else if (
+        resolved.tone === 'cure' ||
+        (choice === 'BOARD' && activeStop?.truth.traits.includes('MEDIC'))
+      ) {
+        window.setTimeout(() => soundEngine.needle(), 180);
       }
 
       setRunState(resolved.nextState);
+      setExitAnim(choice === 'BOARD' ? 'board' : 'leave');
+      window.setTimeout(() => setExitAnim(null), 340);
       setBeat('BANNER');
       setBanner({
         title: resolved.title,
@@ -586,53 +641,82 @@ export function GameCab({ initialRouteId }: GameCabProps) {
         {/* TOP HUD */}
         <header className="flex flex-col gap-1.5 border-b-4 border-[#0b0b10] bg-[#0b0b10] px-2.5 py-2 text-white">
           <div className="grid grid-cols-4 gap-1.5">
-            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1">
-              <div className="skew-x-6 text-[8.5px] font-extrabold tracking-wider text-slate-400">STOP</div>
+            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1" title="Station Progress">
+              <div className="flex skew-x-6 items-center gap-1 text-[8.5px] font-extrabold tracking-wider text-slate-400">
+                <TrackIcon className="h-3 w-3 text-amber-400" />
+                <span>STOP</span>
+              </div>
               <div className="skew-x-6 text-xs font-black text-amber-400">
                 {Math.min(runState.stopIndex + 1, route.stops.length)}/{route.stops.length}
               </div>
             </div>
-            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1">
-              <div className="skew-x-6 text-[8.5px] font-extrabold tracking-wider text-slate-400">FUEL</div>
+            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1" title="Locomotive Fuel">
+              <div className="flex skew-x-6 items-center gap-1 text-[8.5px] font-extrabold tracking-wider text-slate-400">
+                <FuelIcon className="h-3 w-3 text-amber-400" />
+                <span>FUEL</span>
+              </div>
               <div
-                className={`skew-x-6 text-xs font-black ${
+                key={`fuel-${runState.fuel}`}
+                className={`animate-stat-pop skew-x-6 text-xs font-black ${
                   runState.fuel <= 20 ? 'animate-pulse-urgent text-rose-500' : 'text-amber-400'
                 }`}
               >
                 {runState.fuel}%
               </div>
             </div>
-            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1">
-              <div className="skew-x-6 text-[8.5px] font-extrabold tracking-wider text-slate-400">HULL</div>
+            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1" title="Carriage Hull Integrity">
+              <div className="flex skew-x-6 items-center gap-1 text-[8.5px] font-extrabold tracking-wider text-slate-400">
+                <HullIcon className="h-3 w-3 text-sky-400" />
+                <span>HULL</span>
+              </div>
               <div
-                className={`skew-x-6 text-xs font-black ${
+                key={`hull-${runState.hull}`}
+                className={`animate-stat-pop skew-x-6 text-xs font-black ${
                   runState.hull <= 30 ? 'animate-pulse-urgent text-rose-500' : 'text-sky-400'
                 }`}
               >
                 {runState.hull}%
               </div>
             </div>
-            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1">
-              <div className="skew-x-6 text-[8.5px] font-extrabold tracking-wider text-slate-400">HUMANITY</div>
-              <div className="skew-x-6 text-xs font-black text-emerald-400">{runState.humanity}</div>
+            <div className="-skew-x-6 border-2 border-black bg-[#232838] px-1.5 py-1" title="Humanity Score">
+              <div className="flex skew-x-6 items-center gap-1 text-[8.5px] font-extrabold tracking-wider text-slate-400">
+                <HeartIcon className="h-3 w-3 text-emerald-400" />
+                <span>MORALE</span>
+              </div>
+              <div
+                key={`hum-${runState.humanity}`}
+                className="animate-stat-pop skew-x-6 text-xs font-black text-emerald-400"
+              >
+                {runState.humanity}
+              </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[9px] font-black tracking-widest text-slate-400">CABIN</span>
+            <span className="flex items-center gap-1 text-[9px] font-black tracking-widest text-slate-400">
+              <SeatPersonIcon className="h-3 w-3 text-slate-400" />
+              <span>{runState.seatsUsed}/5</span>
+            </span>
             <div className="grid flex-1 grid-cols-5 gap-1">
               {seatCells.map((cell, idx) => (
                 <div
                   key={idx}
-                  className={`flex h-5 items-center justify-center border-2 text-[9px] font-black tracking-wide ${
+                  className={`flex h-5 items-center justify-center gap-0.5 border-2 text-[9px] font-black tracking-wide ${
                     cell.filled
                       ? cell.family
-                        ? 'border-black bg-amber-400 text-[#0b0b10]'
-                        : 'border-black bg-emerald-500 text-[#0b0b10]'
+                        ? 'animate-stat-pop border-black bg-amber-400 text-[#0b0b10]'
+                        : 'animate-stat-pop border-black bg-emerald-500 text-[#0b0b10]'
                       : 'border-[#30374c] bg-[#141720] text-slate-500'
                   }`}
                 >
-                  {cell.label}
+                  {cell.filled ? (
+                    <>
+                      <SeatPersonIcon className="h-2.5 w-2.5" />
+                      <span>{cell.label}</span>
+                    </>
+                  ) : (
+                    <span>OPEN</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -640,16 +724,17 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               onClick={toggleMute}
               title={muted ? 'Unmute SFX' : 'Mute SFX'}
-              className="border-2 border-[#30374c] bg-[#141720] px-1.5 py-0.5 text-[9px] font-black text-slate-300 hover:border-amber-400"
+              aria-label={muted ? 'Unmute SFX' : 'Mute SFX'}
+              className="flex h-5 items-center justify-center border-2 border-[#30374c] bg-[#141720] px-1.5 text-slate-300 hover:border-amber-400"
             >
-              {muted ? 'MUTE' : 'SFX'}
+              <SpeakerIcon muted={muted} className="h-3.5 w-3.5" />
             </button>
           </div>
         </header>
 
         {/* COMIC EXTERIOR WINDOW + STAGE */}
         <div className="relative h-[182px] shrink-0 overflow-hidden border-b-4 border-[#0b0b10] bg-[#190910]">
-          <ExteriorViewport cruising={!canAct} />
+          <ExteriorViewport cruising={!canAct} fxTone={beat === 'BANNER' && banner ? banner.tone : null} />
           <div
             className="pointer-events-none absolute inset-0"
             style={{
@@ -661,12 +746,21 @@ export function GameCab({ initialRouteId }: GameCabProps) {
           <div className="comic-shadow-sm absolute top-2 left-2 border-2 border-[#0b0b10] bg-amber-400 px-2 py-0.5 text-[10px] font-black tracking-wide text-[#0b0b10] uppercase">
             {isTourRoute ? 'TRAINING RUN' : `ROUTE #${route.routeNumber}`}
           </div>
-          <div className="comic-shadow-sm absolute top-2 right-2 border-2 border-[#0b0b10] bg-cyan-400 px-2 py-0.5 text-[10px] font-black text-[#0b0b10]">
-            {runState.scansLeft} {runState.scansLeft === 1 ? 'SCAN' : 'SCANS'}
+          <div className="comic-shadow-sm absolute top-2 right-2 flex items-center gap-1 border-2 border-[#0b0b10] bg-cyan-400 px-2 py-0.5 text-[10px] font-black text-[#0b0b10]">
+            <ScanBoltIcon className="h-3.5 w-3.5" />
+            <span>{runState.scansLeft}</span>
           </div>
 
-          {currentStop && canAct && (
-            <div className="absolute bottom-0 left-1/2 h-[152px] w-[148px] -translate-x-1/2 transition-all duration-200">
+          {currentStop && (canAct || exitAnim !== null) && (
+            <div
+              className={`absolute bottom-0 left-1/2 h-[152px] w-[148px] -translate-x-1/2 transition-all duration-200 ${
+                exitAnim === 'board'
+                  ? 'animate-portrait-board'
+                  : exitAnim === 'leave'
+                    ? 'animate-portrait-leave'
+                    : ''
+              }`}
+            >
               <ComicPortrait
                 visuals={currentStop.visuals}
                 tell={currentStop.truth.tell}
@@ -739,14 +833,14 @@ export function GameCab({ initialRouteId }: GameCabProps) {
                 </span>
               </div>
 
-              <div className="comic-shadow-md border-2 border-[#0b0b10] bg-white px-2.5 py-2 text-[12.5px] leading-snug font-bold text-[#0b0b10]">
+              <div className="comic-shadow-md border-2 border-[#0b0b10] bg-white px-2.5 py-1.5 text-[12px] leading-snug font-bold text-[#0b0b10]">
                 {currentStop.plea}
               </div>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-1">
                 {scanResult && (
                   <div
-                    className={`border-2 px-2 py-1.5 text-[11.5px] font-extrabold ${
+                    className={`border-2 px-2 py-1 text-[11px] font-extrabold ${
                       scanResult.ok
                         ? 'border-emerald-800 bg-emerald-100 text-emerald-950'
                         : 'border-rose-900 bg-rose-100 text-rose-950'
@@ -758,9 +852,10 @@ export function GameCab({ initialRouteId }: GameCabProps) {
                 {currentStop.truth.clues.map((clue, i) => (
                   <div
                     key={i}
-                    className="border-2 border-[#0b0b10] bg-[#dfd5c0] px-2 py-1 text-[11.5px] font-bold text-[#0b0b10]"
+                    className="flex items-start gap-1.5 border-2 border-[#0b0b10] bg-[#dfd5c0] px-2 py-1 text-[11px] leading-tight font-bold text-[#0b0b10]"
                   >
-                    • {clue}
+                    <ClueEyeIcon className="mt-0.5 h-3 w-3 shrink-0 text-[#0b0b10]" />
+                    <span>{clue}</span>
                   </div>
                 ))}
               </div>
@@ -779,25 +874,27 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               disabled={!canBioScan}
               onClick={() => handleScan('BIO')}
-              className={`comic-shadow-sm border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-sm flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
                 tourStep === 1
                   ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
                   : 'bg-slate-800 text-sky-100'
               }`}
             >
-              Bio-Scan (-1.0s)
+              <BioPulseIcon className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Bio (-1s)</span>
             </button>
             <button
               type="button"
               disabled={!canCargoScan}
               onClick={() => handleScan('CARGO')}
-              className={`comic-shadow-sm border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-sm flex items-center justify-center gap-1.5 border-2 border-black py-1.5 text-[10.5px] font-black tracking-wide uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
                 tourStep === 3
                   ? 'tour-ring border-amber-300 bg-cyan-900 text-amber-200'
                   : 'bg-slate-800 text-sky-100'
               }`}
             >
-              Check Bag (-1.0s)
+              <BagIcon className="h-3.5 w-3.5 text-amber-300" />
+              <span>Bag (-1s)</span>
             </button>
           </div>
 
@@ -806,51 +903,81 @@ export function GameCab({ initialRouteId }: GameCabProps) {
               type="button"
               disabled={!canLeave}
               onClick={() => handleDecision('LEAVE')}
-              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-rose-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-rose-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
                 tourStep === 2 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
               }`}
             >
-              <span className="font-comic-display text-base tracking-wider">FULL THROTTLE</span>
-              <span className="text-[9.5px] font-bold opacity-90">Leave Behind</span>
+              <span className="font-comic-display flex items-center gap-1.5 text-base tracking-wider">
+                <ThrottleIcon className="h-4 w-4" />
+                <span>FULL THROTTLE</span>
+              </span>
+              <span className="text-[9.5px] font-bold opacity-90">Leave</span>
             </button>
             <button
               type="button"
               disabled={!canBoard}
               onClick={() => handleDecision('BOARD')}
-              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-emerald-600 py-2 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
+              className={`comic-shadow-md flex flex-col items-center border-[3px] bg-emerald-600 py-1.5 text-white uppercase active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-35 disabled:shadow-none ${
                 tourStep === 4 ? 'tour-ring border-amber-300' : 'border-[#0b0b10]'
               }`}
             >
-              <span className="font-comic-display text-base tracking-wider">BOARD CABIN</span>
-              <span className="text-[9.5px] font-bold opacity-90">
-                {currentStop && !canBoardStop(runState, currentStop)
-                  ? `Need ${currentStop.seatsRequired} Seats!`
-                  : currentStop?.seatsRequired === 2
-                    ? 'Take Both (2 Seats)'
-                    : 'Open Doors'}
+              <span className="font-comic-display flex items-center gap-1.5 text-base tracking-wider">
+                <DoorBoardIcon className="h-4 w-4" />
+                <span>BOARD CABIN</span>
+              </span>
+              <span className="flex items-center gap-1 text-[9.5px] font-bold opacity-90">
+                <SeatPersonIcon count={currentStop?.seatsRequired === 2 ? 2 : 1} className="h-3 w-3" />
+                <span>
+                  {currentStop && !canBoardStop(runState, currentStop)
+                    ? `Need ${currentStop.seatsRequired}`
+                    : currentStop?.seatsRequired === 2
+                      ? 'Take Both'
+                      : 'Open'}
+                </span>
               </span>
             </button>
           </div>
         </div>
 
-        {/* CONSEQUENCE BANNER */}
+        {/* CONSEQUENCE BANNER + ANIMATED VIGNETTE */}
         {beat === 'BANNER' && banner && (
-          <div className="comic-shadow-lg absolute top-[42%] right-3.5 left-3.5 z-20 -translate-y-1/2 -rotate-1 border-4 border-[#0b0b10] bg-[#f3ede0] p-3 text-center">
+          <>
             <div
-              className={`font-comic-display mb-1 text-lg tracking-wider ${
-                banner.tone === 'danger'
-                  ? 'text-rose-600'
-                  : banner.tone === 'cure'
-                    ? 'text-sky-700'
-                    : banner.tone === 'warn'
-                      ? 'text-amber-700'
-                      : 'text-emerald-700'
-              }`}
+              className="animate-vignette-flash pointer-events-none absolute inset-0 z-10"
+              style={{
+                boxShadow:
+                  banner.tone === 'danger'
+                    ? 'inset 0 0 70px rgba(225, 29, 72, 0.72)'
+                    : banner.tone === 'cure'
+                      ? 'inset 0 0 70px rgba(14, 165, 233, 0.65)'
+                      : banner.tone === 'warn'
+                        ? 'inset 0 0 60px rgba(245, 158, 11, 0.55)'
+                        : 'inset 0 0 60px rgba(16, 185, 129, 0.55)',
+              }}
+            />
+            <div
+              key={banner.title}
+              className="comic-shadow-lg animate-comic-slam absolute top-[41%] right-3.5 left-3.5 z-20 flex items-center gap-3 border-4 border-[#0b0b10] bg-[#f3ede0] p-3 text-left"
             >
-              {banner.title}
+              <ConsequenceVignette tone={banner.tone} />
+              <div className="min-w-0 flex-1">
+                <div
+                  className={`font-comic-display mb-0.5 text-lg leading-none tracking-wider ${
+                    banner.tone === 'danger'
+                      ? 'text-rose-600'
+                      : banner.tone === 'cure'
+                        ? 'text-sky-700'
+                        : banner.tone === 'warn'
+                          ? 'text-amber-700'
+                          : 'text-emerald-700'
+                  }`}
+                >
+                  {banner.title}
+                </div>
+                <div className="text-xs leading-snug font-bold text-[#0b0b10]">{banner.description}</div>
+              </div>
             </div>
-            <div className="text-xs leading-snug font-bold text-[#0b0b10]">{banner.description}</div>
-          </div>
+          </>
         )}
 
         {/* START MODAL */}
